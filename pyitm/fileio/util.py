@@ -161,8 +161,20 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
 
     if (filetype["myfile"] == filetype["iGitmBin"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
-        varsToRead = variables.get_short_names(varsToRead)
-        varsToRead = variables.convert_var_to_number(varsToRead, header)
+        # An exact header label names exactly one variable, so look it up
+        # first. Short names can collide ('IonPressGrad(east)', '(north)' and
+        # '(up)' all shorten to 'IonPressGrad'), and the short-name lookup
+        # returns the first match for every one of them, so the other
+        # components would be read as copies of the first.
+        iVars = [header['vars'].index(var.replace(' ', ''))
+                 if var.replace(' ', '') in header['vars'] else -1
+                 for var in varsToRead]
+        notExact = [var for var, iVar in zip(varsToRead, iVars) if iVar < 0]
+        if (len(notExact) > 0):
+            iShort = iter(variables.convert_var_to_number(
+                variables.get_short_names(notExact), header))
+            iVars = [iVar if iVar >= 0 else next(iShort) for iVar in iVars]
+        varsToRead = iVars
         allData = gitmio.read_gitm_all_files(filelist, \
                                              varsToRead, \
                                              verbose=verbose)

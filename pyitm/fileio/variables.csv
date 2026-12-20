@@ -60,7 +60,7 @@ O_1D, Neutral O(1D) Density, /m3, [O(^1D)], [O(1D)], density_O_1D, density_O1D
 # ============================================================================
 # Ion Densities
 # ============================================================================
-O+, O+ Density, /m3, [O^+], [O_4SP_+], o_plus_density, density_O+
+O+, O+ Density, /m3, [O^+], [O_4SP_+], [O(4S)+], o_plus_density, density_O+
 NO+, NO+ Density, /m3, [NO^+], [NO+], no_plus_density, density_NO+
 O2+, O2+ Density, /m3, [O_2^+], [O2+], o2_plus_density, density_O2+
 N2+, N2+ Density, /m3, [N_2^+], [N2+], n2_plus_density, density_N2+

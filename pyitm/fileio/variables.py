@@ -251,20 +251,29 @@ def match_var_name(varsIn, header):
 
     for varIn in varsIn:
         isFound = False
-        for var in header['vars']:
-            if (var.lower() == varIn.lower()):
-                varsOut.append(var)
-                isFound = True
+        # exact (case-sensitive) match first, so e.g. netcdf 'N2P' ([N(2P)])
+        # and 'N2p' ([N2+]) are not confused; stop at the first hit
+        if (varIn in header['vars']):
+            varsOut.append(varIn)
+            isFound = True
+        if (not isFound):
+            for var in header['vars']:
+                if (var.lower() == varIn.lower()):
+                    varsOut.append(var)
+                    isFound = True
+                    break
         if (not isFound):
             for iVar, var in enumerate(header['longname']):
                 if (var.lower() == varIn.lower()):
                     varsOut.append(header['vars'][iVar])
                     isFound = True
+                    break
         if (not isFound):
             for iVar, var in enumerate(header['shortname']):
                 if (var.lower() == varIn.lower()):
                     varsOut.append(header['vars'][iVar])
                     isFound = True
+                    break
         if (not isFound):
             varsOut.append('NotFound')
             print('Could not find variable : ', varIn)

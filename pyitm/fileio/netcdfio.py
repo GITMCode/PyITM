@@ -172,6 +172,33 @@ def check_signature_groups(inventory, varlist):
                          '\n'.join(lines))
 
 
+def _grid_dims(ncfile):
+    """(nlons, nlats, nalts) from the file. 2D files have no 'z' -> nalts=1.
+    Magnetic-grid files (mlon/mlat, e.g. GITM 2DMEL) are not supported yet."""
+    if 'lon' not in ncfile.dimensions or 'lat' not in ncfile.dimensions:
+        raise NotImplementedError(
+            'netcdf file has no lon/lat dimensions (magnetic-grid file?): '
+            + str(list(ncfile.dimensions)))
+    nlons = len(ncfile.dimensions['lon'])
+    nlats = len(ncfile.dimensions['lat'])
+    nalts = len(ncfile.dimensions['z']) if 'z' in ncfile.dimensions else 1
+    return nlons, nlats, nalts
+
+
+def _to_lon_lat_alt(var):
+    """Read var as (lon, lat, alt). GITM netcdf stores (z, lat, lon) (or
+    (lat, lon) for 2D); PyITM works in (lon, lat, alt), 2D gets alt=1."""
+    arr = np.array(var)
+    dims = var.dimensions
+    if arr.ndim < 2 or 'block' in dims or not set(dims) <= {'lon', 'lat', 'z'}:
+        return arr
+    order = [dims.index(d) for d in ('lon', 'lat', 'z') if d in dims]
+    arr = np.transpose(arr, order)
+    if 'z' not in dims:
+        arr = arr[:, :, np.newaxis]
+    return arr
+
+
 def read_netcdf_one_file(filename, file_vars = None, verbose = False):
     """Read all data from an Aether netcdf file.
 
@@ -228,9 +255,7 @@ def read_netcdf_one_file(filename, file_vars = None, verbose = False):
 
     with Dataset(filename, 'r') as ncfile:
         # Process header information: nlons, nlats, nalts, nblocks
-        data['nlons'] = len(ncfile.dimensions['lon'])
-        data['nlats'] = len(ncfile.dimensions['lat'])
-        data['nalts'] = len(ncfile.dimensions['z'])
+        data['nlons'], data['nlats'], data['nalts'] = _grid_dims(ncfile)
         try:
             data['nblocks'] = len(ncfile.dimensions['block'])
         except:
@@ -323,9 +348,7 @@ def read_netcdf_one_header(filename):
 
     with Dataset(filename, 'r') as ncfile:
         # Process header information: nlons, nlats, nalts, nblocks
-        data['nlons'] = len(ncfile.dimensions['lon'])
-        data['nlats'] = len(ncfile.dimensions['lat'])
-        data['nalts'] = len(ncfile.dimensions['z'])
+        data['nlons'], data['nlats'], data['nalts'] = _grid_dims(ncfile)
         try:
             data['nblocks'] = len(ncfile.dimensions['block'])
         except:
@@ -335,10 +358,17 @@ def read_netcdf_one_header(filename):
         data['vars'] = []
         data['longname'] = []
         data['units'] = []
+        data['gitm_name'] = []
         for key in ncfile.variables.keys():
             # Only store variables that have at least 2 dimensions (exclude time!)
             if (len(ncfile.variables[key].shape) > 1): 
                 data['vars'].append(key)
+                # GITM netcdf keeps the original GITM name in 'gitm_name'
+                # (netcdf names are sanitised, e.g. O3P for [O(3P)]); use the
+                # same space-stripped form as the binary headers.
+                data['gitm_name'].append(
+                    str(getattr(ncfile.variables[key], 'gitm_name',
+                                key)).replace(' ', ''))
                 if hasattr(ncfile.variables[key], 'units'):
                     data['units'].append(getattr(ncfile.variables[key], 'units'))
                 else:
@@ -360,7 +390,7 @@ def read_netcdf_one_header(filename):
             data['ensembleNumber'] = int(ncfile.ensembleNumber)
             data['ensembleMembers'] = int(ncfile.ensembleMembers)
 
-    data['shortname'] = variables.get_short_names(data['vars'])
+    data['shortname'] = variables.get_short_names(data['gitm_name'])
     
     return data
 
@@ -471,12 +501,15 @@ def read_netcdf_all_files(filelist, varlist=[-1], verbose=False,
     vars = []
     for var in varlist:
         vars.append(var)
+    # map netcdf names back to GITM names so short/long names resolve
+    gname = dict(zip(header['vars'], header['gitm_name']))
+    gvars = [gname.get(v, v) for v in vars]
 
     data = {'times': allTimes,
             'data': allData,
             'vars': vars,
-            'shortname': variables.get_short_names(vars), \
-            'longname': variables.get_long_names(vars), \
+            'shortname': variables.get_short_names(gvars), \
+            'longname': variables.get_long_names(gvars), \
             'lons': lons,
             'lats': lats,
             'alts': alts,
