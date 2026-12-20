@@ -314,25 +314,24 @@ def any_to_filelist(input_data=None):
     - Will error if no files can be found
     - Can handle:
         - list to one or multiple files
-        - str with '*'
+        - str with glob wildcards ('*', '?', '[...]')
         - str to single file
-        - str without '*', like "path/to/3DALL"
-        - str to directory, we take all '*.bin' files there
+        - str without wildcards, like "path/to/3DALL"
+        - str to directory, we take all '*.bin' files there, or all
+          '*.nc' files if there are no .bin files
 
     """
-    
-    from glob import glob
-    import os
 
     if isinstance(input_data, (str, os.PathLike)):
+        input_data = os.fspath(input_data)
         # Single file that exists:
-        if os.path.isfile(input_data) and os.path.exists(input_data):
+        if os.path.isfile(input_data):
             return [input_data]
-        # directory that exists, return all .bin files inside
+        # directory that exists, glob everything inside
         elif os.path.isdir(input_data):
-            return sorted(glob(os.path.join(input_data, "*.bin")))
+            pattern = os.path.join(input_data, '*')
         # User gave us a string to glob:
-        elif '*' in input_data:
+        elif any(c in input_data for c in '*?['):
             outfiles = sorted(glob(input_data))
             # make sure the files actually exist
             if len(outfiles) > 0:
@@ -342,19 +341,19 @@ def any_to_filelist(input_data=None):
                          f"Received:\n\t{input_data}")
         # maybe the user wants us to glob for them?
         else:
-            # directory is already handled, it must be a path or something
-            for fileext in ['*.bin', '*.nc']:
-                outfiles = sorted(glob(input_data + fileext))
-                if len(outfiles) > 0:
-                    return outfiles
-            notfound(f"No {fileext} files found within:\n\t{input_data}")
+            pattern = input_data + '*'
+        for fileext in ['.bin', '.nc']:
+            outfiles = sorted(glob(pattern + fileext))
+            if len(outfiles) > 0:
+                return outfiles
+        notfound(f"No .bin or .nc files found matching:\n\t{pattern}")
 
     # we were probably given a list of files already
     else:
         # If it is only one string, send that back in here as string, not list.
         if len(input_data) == 1:
             # This will loop infinitely if we don't first check if that one file exists
-            if os.path.exists(input_data[0]):
+            if os.path.isfile(input_data[0]):
                 return input_data
             else:
                 return any_to_filelist(input_data[0])
