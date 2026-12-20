@@ -96,40 +96,26 @@ def find_files_in_different_directory(filelist, dir):
 # ----------------------------------------------------------------------------
 # ----------------------------------------------------------------------------
 
-def determine_if_tec(varsToRead):
-    isTec = False
-    if varsToRead == []:
-        return isTec
+def _is_derived_request(varsToRead, names):
+    """True if varsToRead asks for a derived quantity named in names.
+    A derived quantity has to be requested on its own."""
+    if isinstance(varsToRead, str):
+        varsToRead = [varsToRead]
+    isDerived = [isinstance(var, str) and var.lower() in names
+                 for var in varsToRead]
+    if any(isDerived) and len(varsToRead) > 1:
+        raise ValueError(f"'{names[0]}' has to be requested on its own, "
+                         f"got {list(varsToRead)}")
+    return any(isDerived)
 
-    if (isinstance(varsToRead, str)):
-        if (varsToRead.lower() == 'tec'):
-            isTec = True
-    else:
-        if (isinstance(varsToRead[0], str)):
-            if (varsToRead[0].lower() == 'tec'):
-                isTec = True
-    return isTec
+def determine_if_tec(varsToRead):
+    return _is_derived_request(varsToRead, ['tec'])
 
 # ----------------------------------------------------------------------------
 # ----------------------------------------------------------------------------
 
 def determine_if_on2(varsToRead):
-    isOn2 = False
-    if varsToRead == []:
-        return isOn2
-
-    if (isinstance(varsToRead, str)):
-        if (varsToRead.lower() == 'on2'):
-            isOn2 = True
-        if (varsToRead.lower() == 'o/n2'):
-            isOn2 = True
-    else:
-        if (isinstance(varsToRead[0], str)):
-            if (varsToRead[0].lower() == 'on2'):
-                isOn2 = True
-            if (varsToRead[0].lower() == 'o/n2'):
-                isOn2 = True
-    return isOn2
+    return _is_derived_request(varsToRead, ['on2', 'o/n2'])
 
 # ----------------------------------------------------------------------------
 # ----------------------------------------------------------------------------
@@ -141,17 +127,16 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
     filelist = any_to_filelist(filelist)
     filetype = determine_filetype(filelist[0])
     header = read_all_headers(filelist[0])
-    if (varsToRead == None):
+    isTec = False
+    isOn2 = False
+    if (varsToRead is None):
         varsToRead = header['vars']
-        isTec = False
-        isOn2 = False
     else:
-        isTec = determine_if_tec(varsToRead)
+        # tiegcm files (usually) carry TEC directly, so it is read like any other var
+        # if it's not in the file, this may cause issues.
+        if (filetype["myfile"] != filetype["iTiegcm"]):
+            isTec = determine_if_tec(varsToRead)
         isOn2 = determine_if_on2(varsToRead)
-
-    if (filetype["myfile"] == filetype["iTiegcm"]):
-        # tiegcm files carry TEC directly
-        isTec = False
 
     if (isTec):
         varsToRead = ['e-']
@@ -160,8 +145,7 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
 
     if (filetype["myfile"] == filetype["iGitmBin"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
-        # An exact header label names exactly one variable, so look it up
-        # first. Short names can collide ('IonPressGrad(east)', '(north)' and
+        # Short names can collide ('IonPressGrad(east)', '(north)' and
         # '(up)' all shorten to 'IonPressGrad'), and the short-name lookup
         # returns the first match for every one of them, so the other
         # components would be read as copies of the first.
