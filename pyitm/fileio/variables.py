@@ -3,10 +3,50 @@
 import numpy as np
 import os
 
+# ----------------------------------------------------------------------------
+"""
+CSV-based variable mapping loader
 
-# ----------------------------------------------------------------------------
-# CSV-based variable mapping loader
-# ----------------------------------------------------------------------------
+The general idea here is that each model has a bunch of variables that are
+named in different ways.  What we want for each code is a common denominator, 
+asking for o+ or rho should work for any model & return the same thing whenever
+that variable is included in the outputs!
+
+This way, you can ask for:
+- an actual number (e.g., 15), the index of that var in the file
+- a number string  (e.g., '15')
+- a "short-name" variable (e.g., 'Tn')
+- the actual variable (e.g., 'Temperature_neutral')
+
+This code should then be able to figure out what you are asking for.
+
+-------------------------------------------------------------------------------
+
+Definitions (examples below)
+- short name: Unique abbreviation for a variable.
+- long name: Longer, more descriptive name for a variable.
+- units: the most common units for this value. note, not all models write these.
+- prettyname: LaTeX-compatible short string for a variable. Can be used for plotting!
+
+Example:
+shortname,   longname,                       unit,  prettyname
+rho,         Mass Density,                   kg/m3, \rho
+O+,          O+ Density,                     /m3,   [O^+]
+e-,          Electron Density,               /m3,   [e^-]
+Vn_O,        O Northward Velocity,           m/s,   V_{n;O}
+PressGrad_e, Ion Pressure Gradient Eastward, Pa/m,  \nabla P_{e}
+
+
+How it works:
+
+Everything is set in 'variables.csv'. All lines (after #START and not beginning with #)
+are parsed. This file contains all mappings.
+
+The file is read & cached in memory by _load_variable_csv()
+
+Each short
+
+"""
 
 def _load_variable_csv(csv_path=None):
     """Load variables.csv and return structured variable data.
@@ -74,19 +114,6 @@ def _load_variable_csv(csv_path=None):
     return rows, alias_index
 
 
-# The general idea here is that each code has a bunch of variables that are
-# named in different ways.  What we essentially want for each code is that
-# you can call a plotter or reader with variable names in different ways:
-# - as an actual number (e.g., 15)
-# - as a number string  (e.g., '15')
-# - as a short variable (e.g., 'Tn')
-# - as the actual variable (e.g., 'Temperature_neutral')
-# The codes should then be able to figure out what you are asking for.
-# These codes then get a bit complicated, since they have to do all sorts
-# of interpreting of what you want versus what you provided.
-
-# ----------------------------------------------------------------------------
-#
 # ----------------------------------------------------------------------------
 
 def convert_filename(filename, convertFile = 'name_convert.csv'):
@@ -295,6 +322,8 @@ _ROWS = None
 _INDEX = None
 
 def _ensure_loaded():
+    """Cache the csv file so it isn't loaded every call
+    """
     global _ROWS, _INDEX
     if _ROWS is None:
         _ROWS, _INDEX = _load_variable_csv()
@@ -390,7 +419,7 @@ def get_label(name):
     Examples:
         get_label('Tn')        -> '$T_n$ (K)'
         get_label('O+')        -> '$[O^+]$ (/m3)'
-        get_label('PedCond')   -> '$\\Sigma_P$ (S)'
+        get_label('PedCond')   -> '$\\sigma_P$ (S)'
         get_label('UnknownVar') -> 'UnknownVar'
 
     If a prettyname is defined, uses '$prettyname$ (unit)'.
