@@ -159,9 +159,11 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
     if (varsToRead is None):
         varsToRead = header['vars']
     else:
-        # tiegcm files (usually) carry TEC directly, so it is read like any other var
-        # if it's not in the file, this may cause issues.
-        if (filetype["myfile"] != filetype["iTiegcm"]):
+        # tiegcm and GITM 2DANC files carry TEC directly, so it is read like
+        # any other var; otherwise it is integrated from e-
+        hasTec = any(str(name).lower() == 'tec' for name in
+                     list(header['vars']) + list(header.get('shortname', [])))
+        if (filetype["myfile"] != filetype["iTiegcm"]) and (not hasTec):
             isTec = determine_if_tec(varsToRead)
         isOn2 = determine_if_on2(varsToRead)
 
