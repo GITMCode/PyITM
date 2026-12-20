@@ -242,12 +242,16 @@ def convert_var_to_number(varList, header = None):
 #-----------------------------------------------------------------------------
 
 def match_var_name(varsIn, header):
-    """Match user-provided variable names against a file header (case-insensitive).
+    """Match user-provided variable names against a file header (case-sensitive!).
 
     Checks header['vars'], header['longname'], and header['shortname']
     in that order. Raises KeyError if a variable cannot be matched.
     """
     varsOut = []
+
+    # Make sure we got a list
+    if isinstance(varsIn, str):
+        varsIn = [varsIn]
 
     for varIn in varsIn:
         isFound = False
@@ -278,7 +282,7 @@ def match_var_name(varsIn, header):
             varsOut.append('NotFound')
             print('Could not find variable : ', varIn)
             print('  -> Should be able to list variables by putting -list or running with -verbose')
-            raise KeyError
+            raise KeyError(f"variable not found: {varIn}")
 
     return varsOut
 

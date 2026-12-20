@@ -164,17 +164,14 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
     if (filetype["myfile"] == filetype["iNetcdf"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
         varsToRead = variables.match_var_name(varsToRead, header)
-        if ('NotFound' in varsToRead):
-            allData = None
-        else:
-            # netcdf files are subset at read time; everything else is
-            # read fully and trimmed below
-            allData = netcdfio.read_netcdf_all_files(filelist, \
-                                                     varsToRead, \
-                                                     verbose=verbose, \
-                                                     start=start, \
-                                                     stop=stop, \
-                                                     time=time)
+        # netcdf files are subset at read time; everything else is
+        # read fully and trimmed below
+        allData = netcdfio.read_netcdf_all_files(filelist, \
+                                                 varsToRead, \
+                                                 verbose=verbose, \
+                                                 start=start, \
+                                                 stop=stop, \
+                                                 time=time)
 
     if (filetype["myfile"] == filetype["iIpe"]):
         if (ipeio.is_grid_file(filelist[0])):
@@ -182,47 +179,35 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
         else:
             varsToRead = variables.convert_number_to_var(varsToRead, header)
             varsToRead = variables.match_var_name(varsToRead, header)
-            if ('NotFound' in varsToRead):
-                allData = None
-            else:
-                allData = ipeio.read_ipe_all_files(filelist, \
-                                                      varsToRead, \
-                                                      verbose=verbose)
+            allData = ipeio.read_ipe_all_files(filelist, \
+                                               varsToRead, \
+                                               verbose=verbose)
 
     if (filetype["myfile"] == filetype["iWam"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
         varsToRead = variables.match_var_name(varsToRead, header)
-        if ('NotFound' in varsToRead):
-            allData = None
-        else:
-            allData = wamio.read_wam_all_files(filelist, \
-                                               varsToRead, \
-                                               verbose=verbose)
+        allData = wamio.read_wam_all_files(filelist, \
+                                           varsToRead, \
+                                           verbose=verbose)
     if (filetype["myfile"] == filetype["iWaccm"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
         varsToRead = variables.match_var_name(varsToRead, header)
-        if ('NotFound' in varsToRead):
-            allData = None
-        else:
-            allData = waccmio.read_waccm_all_files(filelist, \
-                                                   varsToRead, \
-                                                   verbose=verbose, \
-                                                   iStart = iStart, \
-                                                   iEnd = iEnd, \
-                                                   iStep = iStep)
+        allData = waccmio.read_waccm_all_files(filelist, \
+                                               varsToRead, \
+                                               verbose=verbose, \
+                                               iStart = iStart, \
+                                               iEnd = iEnd, \
+                                               iStep = iStep)
 
     if (filetype["myfile"] == filetype["iTiegcm"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
         varsToRead = variables.match_var_name(varsToRead, header)
-        if ('NotFound' in varsToRead):
-            allData = None
-        else:
-            allData = tiegcmio.read_tiegcm_all_files(filelist, \
-                                                     varsToRead, \
-                                                     verbose=verbose, \
-                                                     start=start, \
-                                                     stop=stop, \
-                                                     time=time)
+        allData = tiegcmio.read_tiegcm_all_files(filelist, \
+                                                 varsToRead, \
+                                                 verbose=verbose, \
+                                                 start=start, \
+                                                 stop=stop, \
+                                                 time=time)
 
     if (filetype["myfile"] not in \
         (filetype["iNetcdf"], filetype["iTiegcm"])):
