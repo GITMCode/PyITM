@@ -2,7 +2,6 @@
 
 import datetime
 import re, os
-import warnings
 from glob import glob
 
 from pyitm.fileio import gitmio, netcdfio, variables, satelliteio, madrigalio
@@ -122,7 +121,6 @@ def determine_if_on2(varsToRead):
 # ----------------------------------------------------------------------------
 
 def read_all_files(filelist, varsToRead = None, verbose = False, \
-                   iStart = 0, iEnd = 0, iStep = 1, \
                    start = None, stop = None, time = None, step = None):
     """Read model output files of any supported type.
 
@@ -142,10 +140,9 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
         Keep only the time nearest to this. Overrides start/stop/step.
     step : int, optional
         Keep every step-th time between start and stop.
-    iStart, iEnd, iStep : int, optional
-        WACCM only, kept for older code: time indices to read. The
-        default reads the first time only. Can't be combined with
-        start/stop/time/step.
+
+    With no time arguments every time is read, except for WACCM files,
+    where only the first time is read.
 
     Returns
     -------
@@ -173,16 +170,6 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
     if (isOn2):
         varsToRead = ['o', 'n2']
 
-    hasTimeArgs = not (start is None and stop is None and
-                       time is None and step is None)
-    hasIndexArgs = (iStart, iEnd, iStep) != (0, 0, 1)
-    if hasIndexArgs:
-        if (filetype["myfile"] != filetype["iWaccm"]):
-            warnings.warn("iStart/iEnd/iStep only apply to WACCM files and "
-                          "are ignored here; use start/stop/step")
-        elif hasTimeArgs:
-            raise ValueError("use start/stop/time/step or "
-                             "iStart/iEnd/iStep, not both")
 
     if (filetype["myfile"] == filetype["iGitmBin"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
@@ -234,8 +221,11 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
     if (filetype["myfile"] == filetype["iWaccm"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
         varsToRead = variables.match_var_name(varsToRead, header)
-        if hasTimeArgs:
-            # select at read time; a selection is always a strided range
+        # select at read time; a selection is always a strided range.
+        # With no time args only the first time is read.
+        iStart, iEnd, iStep = 0, 0, 1
+        if not (start is None and stop is None and
+                time is None and step is None):
             idx = utils.resolve_time_indices(header['times'],
                                              start, stop, time, step)
             iStart = int(idx[0])

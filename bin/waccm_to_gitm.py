@@ -35,12 +35,14 @@ def get_args():
     parser.add_argument('filelist', nargs='+', \
                         help = 'list files to convert (only one accepted!)')
 
-    parser.add_argument('-iStart',  default = 0, type = int, \
-                        help = 'start index for time in multi-time file')
-    parser.add_argument('-iEnd',  default = 0, type = int, \
-                        help = 'end index for time in multi-time file')
-    parser.add_argument('-iStep',  default = 1, type = int, \
-                        help = 'step size for time in multi-time file')
+    parser.add_argument('-start',  default = None, \
+                        help = 'first time to convert (index or date string); default is the first time only')
+    parser.add_argument('-stop',  default = None, \
+                        help = 'last time to convert (index or date string)')
+    parser.add_argument('-time',  default = None, \
+                        help = 'only convert the time nearest this (index or date string)')
+    parser.add_argument('-step',  default = None, type = int, \
+                        help = 'only convert every step-th time between start and stop')
 
     args = parser.parse_args()
 
@@ -53,16 +55,7 @@ if __name__ == '__main__':
     args = get_args()
     isVerbose = args.v
     filelist = args.filelist
-    iStart = args.iStart
-    iEnd = args.iEnd
-    iStep = args.iStep
 
-    if (iEnd < 0):
-        header = util.read_all_headers(filelist, verbose = isVerbose)
-        iEnd = len(header['times'])-1
-        if (isVerbose):
-            print('Manually changing iEnd to ', iEnd)
-    
     Ck = 1.380649e-23
     
     # wam variables:
@@ -108,16 +101,18 @@ if __name__ == '__main__':
                 'Latitude': latitudes * np.pi / 180.0, \
                 'Altitude': altitudes * 1000.0}
     
-    iTimes = list(range(iStart, iEnd+1, iStep))
-    nTimes = len(iTimes)
     nVars = len(vars)
-    allDataOnUniformGrid = np.zeros((nTimes, nVars, nLons, nLats, nAlts))
+    allDataOnUniformGrid = None
     for iVar, var in enumerate(vars):
         print('Processing Variable : ', var)
         allData = util.read_all_files(filelist, var,
-                                      iStart = args.iStart, \
-                                      iEnd = args.iEnd, \
-                                      iStep = args.iStep)
+                                      start = args.start, \
+                                      stop = args.stop, \
+                                      time = args.time, \
+                                      step = args.step)
+        if allDataOnUniformGrid is None:
+            nTimes = len(allData['times'])
+            allDataOnUniformGrid = np.zeros((nTimes, nVars, nLons, nLats, nAlts))
         varOnUniformGrid = np.zeros((nTimes, nLons, nLats, nAlts))
         for iAlt, altGoal in enumerate(altCuts):
             if (isVerbose):

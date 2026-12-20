@@ -64,13 +64,6 @@ def get_args():
     parser.add_argument('filelist', nargs='+', \
                         help = 'list files to use for generating plots')
 
-    parser.add_argument('-iStart',  default = 0, type = int, \
-                        help = 'WACCM only: start index for time in multi-time file (prefer -start/-stop/-step)')
-    parser.add_argument('-iEnd',  default = 0, type = int, \
-                        help = 'WACCM only: end index for time in multi-time file (prefer -start/-stop/-step)')
-    parser.add_argument('-iStep',  default = 1, type = int, \
-                        help = 'WACCM only: step size for time in multi-time file (prefer -start/-stop/-step)')
-
     parser.add_argument('-start',  default = None, \
                         help = 'first time to plot (index or date string)')
     parser.add_argument('-stop',  default = None, \
@@ -199,9 +192,6 @@ if __name__ == '__main__':
 
     allData = util.read_all_files(filelist, varToPlot, \
                                   verbose = isVerbose, \
-                                  iStart = args.iStart, \
-                                  iEnd = args.iEnd, \
-                                  iStep = args.iStep, \
                                   start = args.start, \
                                   stop = args.stop, \
                                   time = args.time, step = args.step)
@@ -216,9 +206,6 @@ if __name__ == '__main__':
         allBackground = util.read_all_files(backfiles, \
                                             varToPlot, \
                                             verbose = isVerbose,
-                                            iStart = args.iStart, \
-                                            iEnd = args.iEnd, \
-                                            iStep = args.iStep, \
                                             start = args.start, \
                                             stop = args.stop, \
                                             time = args.time, step = args.step)
