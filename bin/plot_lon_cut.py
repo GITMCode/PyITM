@@ -71,6 +71,8 @@ def get_args():
                         help = 'last time to plot (index or date string)')
     parser.add_argument('-time',  default = None, \
                         help = 'only plot the time nearest this (index or date string)')
+    parser.add_argument('-step',  default = None, type = int, \
+                        help = 'only plot every step-th time between start and stop')
 
     args = parser.parse_args()
 
@@ -315,13 +317,13 @@ if __name__ == '__main__':
 
     allData = util.read_all_files(filelist, varToPlot, verbose = True,
                                   start = args.start, stop = args.stop,
-                                  time = args.time)
+                                  time = args.time, step = args.step)
 
     if (len(args.backdir) > 0):
         backfiles = util.find_files_in_different_directory(filelist, dir = args.backdir)
         allBackground = util.read_all_files(backfiles, varToPlot, verbose = True,
                                             start = args.start, stop = args.stop,
-                                            time = args.time)
+                                            time = args.time, step = args.step)
         allData = utils.subtract_all_slices(allData, allBackground, percent = args.percent)
 
     if (allData['nblocks'] == 0):

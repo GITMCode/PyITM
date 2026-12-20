@@ -83,7 +83,8 @@ def read_tiegcm_one_header(filename):
 #------------------------------------------------------------------------------
 
 def read_tiegcm_all_files(filelist, varlist = [-1], verbose = False,
-                          start = None, stop = None, time = None):
+                          start = None, stop = None, time = None,
+                          step = None):
 
     filelist = util.any_to_filelist(filelist)
 
@@ -116,11 +117,11 @@ def read_tiegcm_all_files(filelist, varlist = [-1], verbose = False,
         elif ('ilev' in sig) and (grid is None):
             grid = 'ilev'
 
-    if start is None and stop is None and time is None:
+    if start is None and stop is None and time is None and step is None:
         iSelected = np.arange(inventory['ntimes'])
     else:
         iSelected = mutils.resolve_time_indices(inventory['times'],
-                                                start, stop, time)
+                                                start, stop, time, step)
     nTimes = len(iSelected)
     allTimes = [inventory['times'][i] for i in iSelected]
 

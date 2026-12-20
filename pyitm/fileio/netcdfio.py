@@ -430,7 +430,7 @@ def read_netcdf_one_header(filename):
 #-----------------------------------------------------------------------------
 
 def read_netcdf_all_files(filelist, varlist=[-1], verbose=False,
-                          start=None, stop=None, time=None):
+                          start=None, stop=None, time=None, step=None):
 
     filelist = util.any_to_filelist(filelist)
 
@@ -453,11 +453,11 @@ def read_netcdf_all_files(filelist, varlist=[-1], verbose=False,
 
     # resolve start/stop/time against the global time index so only the
     # selected times are read from disk
-    if start is None and stop is None and time is None:
+    if start is None and stop is None and time is None and step is None:
         iSelected = np.arange(inventory['ntimes'])
     else:
         iSelected = mutils.resolve_time_indices(inventory['times'],
-                                                start, stop, time)
+                                                start, stop, time, step)
     nTimes = len(iSelected)
     allTimes = [inventory['times'][i] for i in iSelected]
 

@@ -65,11 +65,11 @@ def get_args():
                         help = 'list files to use for generating plots')
 
     parser.add_argument('-iStart',  default = 0, type = int, \
-                        help = 'start index for time in multi-time file')
+                        help = 'WACCM only: start index for time in multi-time file (prefer -start/-stop/-step)')
     parser.add_argument('-iEnd',  default = 0, type = int, \
-                        help = 'end index for time in multi-time file')
+                        help = 'WACCM only: end index for time in multi-time file (prefer -start/-stop/-step)')
     parser.add_argument('-iStep',  default = 1, type = int, \
-                        help = 'step size for time in multi-time file')
+                        help = 'WACCM only: step size for time in multi-time file (prefer -start/-stop/-step)')
 
     parser.add_argument('-start',  default = None, \
                         help = 'first time to plot (index or date string)')
@@ -77,6 +77,8 @@ def get_args():
                         help = 'last time to plot (index or date string)')
     parser.add_argument('-time',  default = None, \
                         help = 'only plot the time nearest this (index or date string)')
+    parser.add_argument('-step',  default = None, type = int, \
+                        help = 'only plot every step-th time between start and stop')
 
     args = parser.parse_args()
 
@@ -202,7 +204,7 @@ if __name__ == '__main__':
                                   iStep = args.iStep, \
                                   start = args.start, \
                                   stop = args.stop, \
-                                  time = args.time)
+                                  time = args.time, step = args.step)
 
     if (not allData):
         util.list_file_info(filelist)
@@ -219,7 +221,7 @@ if __name__ == '__main__':
                                             iStep = args.iStep, \
                                             start = args.start, \
                                             stop = args.stop, \
-                                            time = args.time)
+                                            time = args.time, step = args.step)
         allData = utils.subtract_all_slices(allData, \
                                             allBackground, \
                                             percent = args.percent)

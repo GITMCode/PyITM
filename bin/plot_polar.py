@@ -63,6 +63,8 @@ def get_args():
                         help = 'last time to plot (index or date string)')
     parser.add_argument('-time',  default = None, \
                         help = 'only plot the time nearest this (index or date string)')
+    parser.add_argument('-step',  default = None, type = int, \
+                        help = 'only plot every step-th time between start and stop')
 
     args = parser.parse_args()
 
@@ -172,7 +174,7 @@ if __name__ == '__main__':
         exit()
     
     allData = util.read_all_files(filelist, varToPlot, start = args.start,
-                                  stop = args.stop, time = args.time)
+                                  stop = args.stop, time = args.time, step = args.step)
 
     if (not allData):
         util.list_file_info(filelist)

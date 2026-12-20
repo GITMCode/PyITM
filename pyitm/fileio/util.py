@@ -2,6 +2,7 @@
 
 import datetime
 import re, os
+import warnings
 from glob import glob
 
 from pyitm.fileio import gitmio, netcdfio, variables, satelliteio, madrigalio
@@ -122,7 +123,36 @@ def determine_if_on2(varsToRead):
 
 def read_all_files(filelist, varsToRead = None, verbose = False, \
                    iStart = 0, iEnd = 0, iStep = 1, \
-                   start = None, stop = None, time = None):
+                   start = None, stop = None, time = None, step = None):
+    """Read model output files of any supported type.
+
+    Parameters
+    ----------
+    filelist : str, path or list
+        Anything any_to_filelist accepts.
+    varsToRead : str, int or list, optional
+        Variable names (file, short or long names) or indices. None reads
+        everything. 'tec' and 'on2' are derived requests and have to be
+        asked for on their own; 'on2' returns the O and N2 densities.
+    start, stop : int, datetime or str, optional
+        First and last time to keep (inclusive), as an index (negative
+        counts from the end) or a time. Strings are parsed by
+        time_conversion.parse_time_arg.
+    time : int, datetime or str, optional
+        Keep only the time nearest to this. Overrides start/stop/step.
+    step : int, optional
+        Keep every step-th time between start and stop.
+    iStart, iEnd, iStep : int, optional
+        WACCM only, kept for older code: time indices to read. The
+        default reads the first time only. Can't be combined with
+        start/stop/time/step.
+
+    Returns
+    -------
+    dict
+        times, data (nTimes, [nVars,] nLons, nLats, nAlts), vars,
+        shortname, longname, lons, lats, alts and sizes.
+    """
 
     filelist = any_to_filelist(filelist)
     filetype = determine_filetype(filelist[0])
@@ -142,6 +172,17 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
         varsToRead = ['e-']
     if (isOn2):
         varsToRead = ['o', 'n2']
+
+    hasTimeArgs = not (start is None and stop is None and
+                       time is None and step is None)
+    hasIndexArgs = (iStart, iEnd, iStep) != (0, 0, 1)
+    if hasIndexArgs:
+        if (filetype["myfile"] != filetype["iWaccm"]):
+            warnings.warn("iStart/iEnd/iStep only apply to WACCM files and "
+                          "are ignored here; use start/stop/step")
+        elif hasTimeArgs:
+            raise ValueError("use start/stop/time/step or "
+                             "iStart/iEnd/iStep, not both")
 
     if (filetype["myfile"] == filetype["iGitmBin"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
@@ -171,7 +212,8 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
                                                  verbose=verbose, \
                                                  start=start, \
                                                  stop=stop, \
-                                                 time=time)
+                                                 time=time, \
+                                                 step=step)
 
     if (filetype["myfile"] == filetype["iIpe"]):
         if (ipeio.is_grid_file(filelist[0])):
@@ -192,6 +234,13 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
     if (filetype["myfile"] == filetype["iWaccm"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
         varsToRead = variables.match_var_name(varsToRead, header)
+        if hasTimeArgs:
+            # select at read time; a selection is always a strided range
+            idx = utils.resolve_time_indices(header['times'],
+                                             start, stop, time, step)
+            iStart = int(idx[0])
+            iEnd = int(idx[-1])
+            iStep = int(idx[1] - idx[0]) if len(idx) > 1 else 1
         allData = waccmio.read_waccm_all_files(filelist, \
                                                varsToRead, \
                                                verbose=verbose, \
@@ -207,11 +256,13 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
                                                  verbose=verbose, \
                                                  start=start, \
                                                  stop=stop, \
-                                                 time=time)
+                                                 time=time, \
+                                                 step=step)
 
+    # netcdf, tiegcm and waccm files are subset at read time
     if (filetype["myfile"] not in \
-        (filetype["iNetcdf"], filetype["iTiegcm"])):
-        allData = utils.time_slice(allData, start, stop, time)
+        (filetype["iNetcdf"], filetype["iTiegcm"], filetype["iWaccm"])):
+        allData = utils.time_slice(allData, start, stop, time, step)
 
     if (isTec):
         test = np.shape(allData['alts'])

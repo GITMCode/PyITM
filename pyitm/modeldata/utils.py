@@ -441,12 +441,18 @@ def data_slice(allData3D, iLon = -1, iLat = -1, iAlt = -1, targetAlt = None):
         return slices
 
 # ----------------------------------------------------------------------------
-# Resolve start/stop (inclusive) or time (nearest) against a sorted list of
-# times, returning the selected indices. Each argument can be an int index,
-# a datetime, or a string that time_conversion.parse_time_arg understands.
+# Resolve start/stop (inclusive, every step-th time) or time (nearest)
+# against a sorted list of times, returning the selected indices. start,
+# stop and time can each be an int index, a datetime, or a string that
+# time_conversion.parse_time_arg understands. step is ignored with time.
 # ----------------------------------------------------------------------------
 
-def resolve_time_indices(times, start = None, stop = None, time = None):
+def resolve_time_indices(times, start = None, stop = None, time = None,
+                         step = None):
+
+    step = 1 if step is None else int(step)
+    if step < 1:
+        raise ValueError(f"step must be a positive integer, got {step}")
 
     start = tc.parse_time_arg(start) if isinstance(start, str) else start
     stop = tc.parse_time_arg(stop) if isinstance(stop, str) else stop
@@ -475,21 +481,21 @@ def resolve_time_indices(times, start = None, stop = None, time = None):
             raise ValueError(f"no times selected! "
                              f"(start/stop -> indices {i0}/{i1}, "
                              f"file times {times[0]} to {times[-1]})")
-        idx = np.arange(i0, i1 + 1)
+        idx = np.arange(i0, i1 + 1, step)
 
     return idx
 
 # ----------------------------------------------------------------------------
-# Trim allData to a range of times (start/stop, inclusive) or the single
-# time nearest to time.
+# Trim allData to a range of times (start/stop, inclusive, every step-th
+# time) or the single time nearest to time.
 # ----------------------------------------------------------------------------
 
-def time_slice(allData, start = None, stop = None, time = None):
+def time_slice(allData, start = None, stop = None, time = None, step = None):
 
-    if start is None and stop is None and time is None:
+    if start is None and stop is None and time is None and step is None:
         return allData
 
-    idx = resolve_time_indices(allData['times'], start, stop, time)
+    idx = resolve_time_indices(allData['times'], start, stop, time, step)
     times = np.asarray(allData['times'])
 
     allData['data'] = allData['data'][idx, ...]
