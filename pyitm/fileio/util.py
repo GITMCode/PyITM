@@ -476,7 +476,8 @@ def lookup_satfiles(lookup_file, date_start, date_end=None, satname=None, verbos
     lookup_file : str
         Path to CSV file containing satellite file information. The CSV should have columns
         for satellite name, directory, and filename patterns. Date should be provided to 
-        avoid reading in all files.
+        avoid reading in all files. Lines starting with '#', and a header row whose
+        first column is 'satname', are skipped.
     date_start : datetime, list-like, or date-like
         Start date to search for files. Or a list of dates!
     date_end : datetime, or date-like, optional
@@ -511,32 +512,29 @@ def lookup_satfiles(lookup_file, date_start, date_end=None, satname=None, verbos
     else:
         # list-like input?
         try:
-            date_start = list(date_start)
-        except:
+            dates = list(date_start)
+        except TypeError:
             raise TypeError("date_start must be datetime, or date-like, or list-like")
 
     if (verbose):
-        print('  --> dates to search for : ', [str(d.date()) for d in dates])
+        print('  --> dates to search for : ',
+              [d.strftime('%Y-%m-%d') for d in dates])
         
     # Open the lookup table:
     with open(lookup_file, 'r') as f:
         lines = f.readlines()
-    iline = 0
-    if '/' in lines[0] or '.' in lines[0]:
-        # it's a header.
-        iline = 1
-    
+
     lookup = {}
     lookup['satnames'] = []
     lookup['sat_paths'] = []
     lookup['sat_filenames'] = []
 
-    for iline in range(iline, len(lines)):
-        line = lines[iline].strip()
+    for line in lines:
+        line = line.strip()
         if line.startswith('#') or line == '':
             continue
         parts = line.split(',')
-        if len(parts) < 2:
+        if len(parts) < 2 or parts[0].strip().lower() == 'satname':
             continue
         lookup['satnames'].append(parts[0].strip())
         lookup['sat_paths'].append(parts[1].strip())
@@ -569,7 +567,7 @@ def lookup_satfiles(lookup_file, date_start, date_end=None, satname=None, verbos
             else:
                 raise KeyError(
                     f"From lookup_satfiles '{isatname}' not found!"
-                    f"  Expected one of: {satnames}")
+                    f"  Expected one of: {lookup['satnames']}")
     else:
         satnames = lookup['satnames']
         sat_paths = lookup['sat_paths']
