@@ -8,7 +8,6 @@ from pyitm.fileio import gitmio, netcdfio, variables, satelliteio, madrigalio
 from pyitm.fileio import ipeio, wamio, waccmio, tiegcmio
 from pyitm.modeldata import utils
 import numpy as np
-from glob import glob
 
 # ----------------------------------------------------------------------------
 # Helpful functions for the io modules
@@ -38,7 +37,7 @@ def determine_filetype(filename):
         "iTiegcm": 6,
         "myfile": -1
     }
-    m = re.match(r'(.*)bin', filename)
+    m = filename.endswith('.bin')
     if m:
         fType["myfile"] = fType["iGitmBin"]
     else:
