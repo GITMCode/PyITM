@@ -172,31 +172,61 @@ def check_signature_groups(inventory, varlist):
                          '\n'.join(lines))
 
 
+# netcdf dimension names for PyITM's (lon, lat, alt) axes. mlon/mlat are
+# the magnetic grid (GITM 2DMEL)
+_XYZ_DIMS = (('lon', 'mlon'), ('lat', 'mlat'), ('z',))
+
+
+def _xyz_axis(dim):
+    for iAxis, names in enumerate(_XYZ_DIMS):
+        if dim in names:
+            return iAxis
+    return None
+
+
 def _grid_dims(ncfile):
     """(nlons, nlats, nalts) from the file. 2D files have no 'z' -> nalts=1.
-    Magnetic-grid files (mlon/mlat, e.g. GITM 2DMEL) are not supported yet."""
-    if 'lon' not in ncfile.dimensions or 'lat' not in ncfile.dimensions:
-        raise NotImplementedError(
-            'netcdf file has no lon/lat dimensions (magnetic-grid file?): '
-            + str(list(ncfile.dimensions)))
-    nlons = len(ncfile.dimensions['lon'])
-    nlats = len(ncfile.dimensions['lat'])
-    nalts = len(ncfile.dimensions['z']) if 'z' in ncfile.dimensions else 1
-    return nlons, nlats, nalts
+    """
+    sizes = []
+    for names in _XYZ_DIMS:
+        found = [d for d in names if d in ncfile.dimensions]
+        sizes.append(len(ncfile.dimensions[found[0]]) if found else None)
+    if sizes[0] is None or sizes[1] is None:
+        raise KeyError('netcdf file has no lon/mlon or lat/mlat dimension: '
+                       + str(list(ncfile.dimensions)))
+    return sizes[0], sizes[1], sizes[2] or 1
 
 
-def _to_lon_lat_alt(var):
-    """Read var as (lon, lat, alt). GITM netcdf stores (z, lat, lon) (or
-    (lat, lon) for 2D); PyITM works in (lon, lat, alt), 2D gets alt=1."""
-    arr = np.array(var)
-    dims = var.dimensions
-    if arr.ndim < 2 or 'block' in dims or not set(dims) <= {'lon', 'lat', 'z'}:
-        return arr
-    order = [dims.index(d) for d in ('lon', 'lat', 'z') if d in dims]
-    arr = np.transpose(arr, order)
-    if 'z' not in dims:
-        arr = arr[:, :, np.newaxis]
-    return arr
+def _to_xyz(val, dims):
+    """Reorder val, whose axes are named by dims (no time), to
+    (lon, lat, alt). Missing axes get length 1, so a 2D var comes back
+    (lon, lat, 1) and a 1D lon coordinate (lon, 1, 1). Arrays with any
+    other dimension (e.g. Aether's block) are returned unchanged."""
+    axes = [_xyz_axis(d) for d in dims]
+    if None in axes or len(set(axes)) != len(axes):
+        return val
+    val = np.transpose(val, np.argsort(axes))
+    for iAxis in range(3):
+        if iAxis not in axes:
+            val = np.expand_dims(val, iAxis)
+    return val
+
+
+def _read_coord(ncfile, names, iLocal, shape):
+    """The first of names in the file, at time iLocal, broadcast to a
+    (lon, lat, alt) array of shape. Values in m are converted to km.
+    Returns None if none of names is in the file."""
+    for name in names:
+        if name not in ncfile.variables:
+            continue
+        v = ncfile.variables[name]
+        val = v[iLocal, ...] if 'time' in v.dimensions else v[:]
+        val = np.asarray(val, dtype = float)
+        if getattr(v, 'units', '') == 'm':
+            val = val / 1000.0
+        val = _to_xyz(val, [d for d in v.dimensions if d != 'time'])
+        return np.broadcast_to(val, shape).copy()
+    return None
 
 
 def read_netcdf_one_file(filename, file_vars = None, verbose = False):
@@ -474,6 +504,8 @@ def read_netcdf_all_files(filelist, varlist=[-1], verbose=False,
             v = ncfile.variables[var]
             # some files have no time axis on the variables
             val = v[iLocal, ...] if 'time' in v.dimensions else v[:]
+            # GITM native files are (z, lat, lon), pGITM's are (lon, lat, z)
+            val = _to_xyz(val, [d for d in v.dimensions if d != 'time'])
             # a subset signature (e.g. 2D var in a 3D file) fills all alts
             if val.ndim < nSpatialDims:
                 val = val[..., np.newaxis]
@@ -482,22 +514,48 @@ def read_netcdf_all_files(filelist, varlist=[-1], verbose=False,
             else:
                 allData[iOut, iVar, ...] = val
 
-    lons = np.asarray(ncfile.variables[
-        'Longitude' if 'Longitude' in ncfile.variables else 'lon'][:])
-    lats = np.asarray(ncfile.variables[
-        'Latitude' if 'Latitude' in ncfile.variables else 'lat'][:])
-    if 'Altitude' in ncfile.variables:
-        alts = np.asarray(ncfile.variables['Altitude'][:])
-    elif 'z' in ncfile.variables:
-        alts = np.asarray(ncfile.variables['z'][:])
+    if (nBlocks == 0):
+        # (lon, lat, alt) coordinates in degrees and km, like gitmio.
+        # pGITM's Lon/Lat/Alt are skipped: Alt is in m with no units.
+        shape = (nLons, nLats, nAlts)
+        lons = _read_coord(ncfile, ['Longitude', 'lon', 'mlon'], iLocal,
+                           shape)
+        lats = _read_coord(ncfile, ['Latitude', 'lat', 'mlat'], iLocal,
+                           shape)
+        alts = _read_coord(ncfile, ['Altitude', 'z'], iLocal, shape)
+        if alts is None:
+            alts = np.full(shape, 100.0)
+        ncfile.close()
     else:
-        alts = np.array([100])
-    ncfile.close()
+        # Supported names for x-dimension are (Longitude / mlon / lon)
+        if 'Longitude' in ncfile.variables:
+            xvar = 'Longitude'
+        elif 'mlon' in ncfile.variables:
+            xvar = 'mlon'
+        else:
+            xvar='lon'
+        lons = np.asarray(ncfile.variables[xvar][:])
 
-    # Coordinates may already be multi-dimensional (blocked grids store per-point values).
-    # Only meshgrid when all three are 1D coordinate vectors.
-    if lons.ndim == 1 and lats.ndim == 1 and alts.ndim == 1:
-        lons, lats, alts = np.meshgrid(lons, lats, alts, indexing='ij')
+        if 'Latitude' in ncfile.variables:
+            yvar = 'Latitude'
+        elif 'mlat' in ncfile.variables:
+            yvar = 'mlat'
+        else:
+            yvar='lat'
+        lats = np.asarray(ncfile.variables[yvar][:])
+
+        if 'Altitude' in ncfile.variables:
+            alts = np.asarray(ncfile.variables['Altitude'][:])
+        elif 'z' in ncfile.variables:
+            alts = np.asarray(ncfile.variables['z'][:])
+        else:
+            alts = np.array([100])
+        ncfile.close()
+
+        # Coordinates may already be multi-dimensional (blocked grids store per-point values).
+        # Only meshgrid when all three are 1D coordinate vectors.
+        if lons.ndim == 1 and lats.ndim == 1 and alts.ndim == 1:
+            lons, lats, alts = np.meshgrid(lons, lats, alts, indexing='ij')
     vars = []
     for var in varlist:
         vars.append(var)
