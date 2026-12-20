@@ -255,11 +255,17 @@ def read_gitm_all_files(filelist, varlist=[-1], verbose=False):
 
     # first read in spatial information:
     vars = [0, 1, 2]
-    spatialData = read_gitm_one_file(filelist[0], vars, verbose=verbose)["data"]
+    spatial = read_gitm_one_file(filelist[0], vars, verbose=verbose)
+    spatialData = spatial["data"]
 
-    lons = np.degrees(spatialData[0])  # Convert from rad to deg
+    # Convert from rad to deg, except 2DMEL's mlon/mlat (already deg)
+    lons = spatialData[0]
+    if (spatial["vars"][0] != 'mlon'):
+        lons = np.degrees(lons)
     nLons = len(lons[:, 0, 0])
-    lats = np.degrees(spatialData[1])  # Convert from rad to deg
+    lats = spatialData[1]
+    if (spatial["vars"][1] != 'mlat'):
+        lats = np.degrees(lats)
     nLats = len(lats[0, :, 0])
     alts = spatialData[2] / 1000.0  # Convert from m to km
     nAlts = len(alts[0, 0, :])
