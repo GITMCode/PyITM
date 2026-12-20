@@ -308,7 +308,9 @@ def match_var_name(varsIn, header):
         if (not isFound):
             varsOut.append('NotFound')
             print('Could not find variable : ', varIn)
-            print('  -> Should be able to list variables by putting -list or running with -verbose')
+            print('  Vars in file: ')
+            for var in header['vars']:
+                print('   ' + var)
             raise KeyError(f"variable not found: {varIn}")
 
     return varsOut

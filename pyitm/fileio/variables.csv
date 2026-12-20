@@ -131,6 +131,7 @@ Viv, Ion Vertical Velocity, m/s, V_{v;i}, Vi(up), velocity_up_ion
 # ============================================================================
 TEC, Vertical TEC, TECUnits, TEC, VerticalTEC
 pot, Electric Potential, V, \Phi, Potential
+cpcp, Cross Polar Cap Potential, kV,, ElectricPotential
 PedCond, Pedersen Conductance, S, \sigma_P, PedersenConductance
 HalCond, Hall Conductance, S, \sigma_H, HallConductance
 # ============================================================================
