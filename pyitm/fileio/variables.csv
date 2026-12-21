@@ -194,12 +194,12 @@ EF_mag, Electric Field Magnitude, mV/m, |E|, E.F.Magnitude
 # ============================================================================
 # Electrodynamics
 # ============================================================================
-Ed1, Electric Drift 1,,, Ed1
-Ed2, Electric Drift 2,,, Ed2
+Ed1, Electric Drift 1, V/m,, Ed1
+Ed2, Electric Drift 2, V/m,, Ed2
 Je1, Current Density 1, A/m2, J_{e1}, Je1
 Je2, Current Density 2, A/m2, J_{e2}, Je2
-Ed1new, Electric Drift 1 (new),,, Ed1new
-Ed2new, Electric Drift 2 (new),,, Ed2new
+Ed1new, Electric Drift 1 (new), V/m,, Ed1new
+Ed2new, Electric Drift 2 (new), V/m,, Ed2new
 DivJuAlt, Divergence of Current (altitude), A/m2,, DivJuAlt
 DivJuFL, Divergence of Current (field line), A/m2,, DivJuFL
 nu_in, Ion-Neutral Collision Frequency, Hz, \nu_{in}, INCollisionFreq
@@ -246,9 +246,9 @@ Q_chem, Chemical Heating Rate, K/s, Q_{chem}, ChemicalHeating(K/s), Heating_Chem
 Q_Joule, Joule Heating Rate, K/s, Q_J, JouleHeating(K/s)
 Q_NOcool, NO Cooling Rate, K/s, Q_{NO}, NOCooling(K/s), NO Rad Cooling
 Q_Ocool, O Cooling Rate, K/s, Q_O, OCooling(K/s), O Rad Cooling
-TotAbsEUV, Total Absorbed EUV,,, TotalAbsEUV
+TotAbsEUV, Total Absorbed EUV, W/m2,, TotalAbsEUV
 Cp, Specific Heat, J/(kg*K), c_p, Cp
-SigmaPed, Pedersen Conductivity, , , SigmaPed
+SigmaPed, Pedersen Conductivity, S/m, , SigmaPed
 IonRate_O, Ionization Rate O(3P), /m3/s,, IonizationRateO_3P
 IonRate_O2, Ionization Rate O2, /m3/s,, IonizationRateO2
 IonRate_N2, Ionization Rate N2, /m3/s,, IonizationRateN2
