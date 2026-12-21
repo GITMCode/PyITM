@@ -372,28 +372,40 @@ def get_short_names(varsIn):
         varsIn = [varsIn]
     return [get_short_name(v) for v in varsIn]
 
-def get_long_name(name):
+def get_long_name(name, unit=None, longname=None):
     """Look up a descriptive long name with units for a variable.
 
     Returns e.g. 'Neutral Temperature (K)', 'O+ Density (/m3)'.
-    Falls back to the input string if the name is unknown.
+    unit, if given, replaces the unit from variables.csv (e.g. a file's own
+    units attribute). longname is the text used when the variable is
+    unknown; otherwise the input string is used.
     """
     _ensure_loaded()
     row = _INDEX.get(name.lower())
     if row:
-        if row['unit']:
-            return f"{row['longname']} ({row['unit']})"
-        return row['longname']
-    return name
+        text = row['longname']
+        unit = unit or row['unit']
+    else:
+        text = longname or name
+    if unit:
+        return f"{text} ({unit})"
+    return text
 
-def get_long_names(varsIn):
+def get_long_names(varsIn, units=None, longnames=None):
     """Look up long names for one or more variable names.
 
     Accepts a single string or a list of strings. Always returns a list.
+    units and longnames, if given, are per-variable lists passed on to
+    get_long_name (None or '' entries fall back to variables.csv).
     """
     if np.isscalar(varsIn):
         varsIn = [varsIn]
-    return [get_long_name(v) for v in varsIn]
+    if units is None:
+        units = [None] * len(varsIn)
+    if longnames is None:
+        longnames = [None] * len(varsIn)
+    return [get_long_name(v, u, l)
+            for v, u, l in zip(varsIn, units, longnames)]
 
 def get_unit(name):
     """Return the unit string for a variable (e.g. 'K', '/m3', 'mW/m2').

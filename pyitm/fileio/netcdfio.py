@@ -562,12 +562,21 @@ def read_netcdf_all_files(filelist, varlist=[-1], verbose=False,
     # map netcdf names back to GITM names so short/long names resolve
     gname = dict(zip(header['vars'], header['gitm_name']))
     gvars = [gname.get(v, v) for v in vars]
+    # Label with the file's own units (values are never rescaled), falling
+    # back to variables.csv. The file's long_name is only used when
+    # variables.csv doesn't have it, for consistency!
+    funits = dict(zip(header['vars'], header['units']))
+    flong = dict(zip(header['vars'], header['longname']))
+    units = [funits.get(v, '') or variables.get_unit(g)
+             for v, g in zip(vars, gvars)]
+    flongs = [flong.get(v) if flong.get(v) != v else None for v in vars]
 
     data = {'times': allTimes,
             'data': allData,
             'vars': vars,
             'shortname': variables.get_short_names(gvars), \
-            'longname': variables.get_long_names(gvars), \
+            'longname': variables.get_long_names(gvars, units, flongs), \
+            'units': units, \
             'lons': lons,
             'lats': lats,
             'alts': alts,
