@@ -65,8 +65,8 @@ NO+, NO+ Density, /m3, [NO^+], [NO+], no_plus_density, density_NO+
 O2+, O2+ Density, /m3, [O_2^+], [O2+], o2_plus_density, density_O2+
 N2+, N2+ Density, /m3, [N_2^+], [N2+], n2_plus_density, density_N2+
 N+, N+ Density, /m3, [N^+], [N+], n_plus_density, density_N+
-O_2D+, O(2D+) Density, /m3, [O(^2D)^+], [O(2D)+], o_plus_2D_density, density_O+_2D, density_O+2D
-O_2P+, O(2P+) Density, /m3, [O(^2P)^+], [O(2P)+], o_plus_2P_density, density_O+_2P, density_O+2P
+O_2D+, O(2D)+ Density, /m3, [O(^2D)^+], [O(2D)+], o_plus_2D_density, density_O+_2D, density_O+2D
+O_2P+, O(2P)+ Density, /m3, [O(^2P)^+], [O(2P)+], o_plus_2P_density, density_O+_2P, density_O+2P
 H+, H+ Density, /m3, [H^+], [H+], h_plus_density, density_H+
 He+, He+ Density, /m3, [He^+], [He+], he_plus_density, density_He+
 e-, Electron Density, /m3, [e^-], [e-], density_e-
