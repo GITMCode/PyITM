@@ -1,11 +1,61 @@
 #!/usr/bin/env python3
 
-import os, glob
+import os, glob, csv
 from datetime import datetime
+from functools import lru_cache
 from struct import unpack
 import numpy as np
 from pyitm.fileio import util, variables, logfile
 from scipy.io import FortranFile
+
+#-----------------------------------------------------------------------------
+# Units. Labels follow the units GITM writes; values are never rescaled.
+# A run writes them to output_schema.csv next to its .bin files. For runs
+# without one, these are GITM's .bin units where variables.csv differs
+# (other than in spelling).
+#-----------------------------------------------------------------------------
+
+_GITM_BIN_UNITS = {
+    'Longitude': 'rad', 'Latitude': 'rad', 'Altitude': 'm',
+    'GeoLon': 'rad', 'GeoLat': 'rad',
+    'SZA': 'rad', 'SolarZenithAngle': 'rad',
+    'B.F.East': 'T', 'B.F.North': 'T', 'B.F.Vertical': 'T',
+    'B.F.Magnitude': 'T',
+    'E.F.East': 'V/m', 'E.F.North': 'V/m', 'E.F.Vertical': 'V/m',
+    'E.F.Magnitude': 'V/m',
+}
+
+
+@lru_cache(maxsize=8)
+def _read_output_schema(path, mtime):
+    """{(type, name): units} from a GITM output_schema.csv, names with
+    spaces removed (as in .bin headers). mtime only keys the cache."""
+    schema = {}
+    with open(path, newline='') as f:
+        rows = csv.reader(line for line in f if not line.startswith('#'))
+        next(rows, None)  # type,variable,units,long_name
+        for row in rows:
+            if len(row) >= 3:
+                schema[(row[0], row[1].replace(' ', ''))] = row[2]
+    return schema
+
+
+def get_gitm_units(filename, names):
+    """GITM's units for the .bin variables names in filename.
+
+    Taken from output_schema.csv in the file's directory (keyed on the
+    output type, the filename prefix), then _GITM_BIN_UNITS, then
+    variables.csv.
+    """
+    path = os.path.join(os.path.dirname(os.path.abspath(filename)),
+                        'output_schema.csv')
+    try:
+        schema = _read_output_schema(path, os.path.getmtime(path))
+    except (OSError, csv.Error):
+        schema = {}
+    ftype = os.path.basename(filename).split('_')[0]
+    return [schema.get((ftype, n)) or _GITM_BIN_UNITS.get(n)
+            or variables.get_unit(n) for n in names]
 
 #-----------------------------------------------------------------------------
 
@@ -128,7 +178,9 @@ def read_gitm_headers(input_files='./3DALL*.bin', verbose=False):
         f.close()
 
     header["shortname"] = variables.get_short_names(header["vars"])
-    header["longname"] = variables.get_long_names(header["vars"])
+    header["units"] = get_gitm_units(filelist[0], header["vars"])
+    header["longname"] = variables.get_long_names(header["vars"],
+                                                  header["units"])
 
     return header
 
@@ -235,7 +287,8 @@ def read_gitm_one_file(file_to_read, varlist=[-1], verbose=True):
                 (data["nLons"],data["nLats"],data["nAlts"]),order="F")
 
     data["shortname"] = variables.get_short_names(data["vars"])
-    data["longname"] = variables.get_long_names(data["vars"])
+    data["units"] = get_gitm_units(file_to_read, data["vars"])
+    data["longname"] = variables.get_long_names(data["vars"], data["units"])
 
     return data
 
@@ -295,12 +348,14 @@ def read_gitm_all_files(filelist, varlist=[-1], verbose=False):
     vars = []
     for var in varlist:
         vars.append(data['vars'][var])
+    units = get_gitm_units(filelist[0], vars)
 
     data = {'times': allTimes,
             'data': allData,
             'vars': vars,
             'shortname': variables.get_short_names(vars),
-            'longname': variables.get_long_names(vars),
+            'longname': variables.get_long_names(vars, units),
+            'units': units,
             'lons': lons,
             'lats': lats,
             'alts': alts,
