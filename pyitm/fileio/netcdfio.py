@@ -7,6 +7,7 @@ import numpy as np
 from pyitm.fileio import util
 from pyitm.fileio import variables
 from pyitm.general import time_conversion as tc
+from pyitm.modeldata import utils as mutils
 
 from netCDF4 import Dataset
 
@@ -43,6 +44,9 @@ class DataArray(np.ndarray):
         obj.attrs = attrs
         return obj
 
+    def __array__(self, dtype=None, copy=False):
+        return np.array(self.view(np.ndarray), dtype=dtype, copy=copy)
+
     def __array_finalize__(self, obj):
         if obj is None:
             return
@@ -51,14 +55,187 @@ class DataArray(np.ndarray):
             'long_name': None
         })
 
-        
+
+def read_nc_times(ncfile, verbose=False):
+    """Convert a file's time variable to datetimes, handling
+    "[seconds/minutes/hours/days] since [date [time]]" units.
+    """
+    time_var = ncfile.variables['time']
+    units = getattr(time_var, 'units', '')
+    t0 = datetime(1965, 1, 1)
+    scale = 1.0
+    if 'since' in units:
+        head, t0_str = [s.strip() for s in units.split('since', 1)]
+        scale = {'days': 86400.0, 'hours': 3600.0,
+                 'minutes': 60.0, 'seconds': 1.0}.get(head.lower(), 1.0)
+        for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d'):
+            try:
+                t0 = datetime.strptime(t0_str, fmt)
+                break
+            except ValueError:
+                continue
+        else:
+            raise ValueError(f"Unrecognized time units: {units}")
+        if verbose:
+            print('   -> Time conversion using t0 = ', t0)
+    return tc.epoch_to_datetime(time_var[:] * scale, t0=t0)
+
+
+def read_netcdf_inventory(filelist, verbose = False):
+    """Summarize netcdf files without reading any data.
+
+    Returns a dict with:
+        filenames - the (normalized) filelist
+        times - global sorted list of datetimes across all files
+        ifile, ilocal - for each global time, which file and which time
+            index within that file it comes from
+        ntimes - len(times)
+        varinfo - per-variable dict: dims, shape, dtype, units, longname,
+            hastime, nbytes (bytes on disk for one time)
+        groups - data variables grouped by their dims minus time;
+            variables named after a dimension are coordinates and excluded
+    """
+
+    filelist = util.any_to_filelist(filelist)
+
+    varinfo = {}
+    groups = {}
+    entries = []
+    for iFile, filename in enumerate(filelist):
+        with Dataset(filename, 'r') as ncfile:
+            if 'time' not in ncfile.variables:
+                raise ValueError(f"no time variable in {filename}")
+            for iLocal, t in enumerate(read_nc_times(ncfile)):
+                entries.append((t, iFile, iLocal))
+            if iFile > 0:
+                continue
+            for name, var in ncfile.variables.items():
+                dims = var.dimensions
+                spatial = tuple(d for d in dims if d != 'time')
+                nPoints = int(np.prod([len(ncfile.dimensions[d])
+                                       for d in spatial], dtype = np.int64))
+                varinfo[name] = {'dims': dims,
+                                 'shape': var.shape,
+                                 'dtype': str(var.dtype),
+                                 'units': getattr(var, 'units', ''),
+                                 'longname': getattr(var, 'long_name', name),
+                                 'hastime': 'time' in dims,
+                                 'nbytes': nPoints * var.dtype.itemsize}
+                if name not in ncfile.dimensions:
+                    groups.setdefault(spatial, []).append(name)
+
+    entries.sort(key = lambda e: (e[0], e[1], e[2]))
+    inventory = {'filenames': filelist,
+                 'times': [e[0] for e in entries],
+                 'ifile': np.array([e[1] for e in entries]),
+                 'ilocal': np.array([e[2] for e in entries]),
+                 'ntimes': len(entries),
+                 'varinfo': varinfo,
+                 'groups': groups}
+
+    if verbose:
+        print(f' -> Inventory: {len(filelist)} files, {len(entries)} times, '
+              f'{len(varinfo)} variables')
+        for sig, names in groups.items():
+            print('   -> vars on', sig if sig else '(scalar)', ':', names)
+
+    return inventory
+
+
+def estimate_read_size(inventory, varlist = None, nTimes = None):
+    """Estimated bytes on disk to read varlist over nTimes times."""
+    if varlist is None or varlist == [-1]:
+        varlist = [v for names in inventory['groups'].values() for v in names]
+    if nTimes is None:
+        nTimes = inventory['ntimes']
+    return sum(inventory['varinfo'][v]['nbytes'] for v in varlist) * nTimes
+
+
+def check_signature_groups(inventory, varlist):
+    """Refuse to read variables together when they live on different grids.
+
+    Two dim signatures (dims minus time) are compatible when one is a
+    subset of the other (e.g. TEC on (lat, lon) with Tn on (lon, lat, z)).
+    """
+    sigs = {}
+    for var in varlist:
+        dims = inventory['varinfo'][var]['dims']
+        sig = tuple(d for d in dims if d != 'time')
+        sigs.setdefault(sig, []).append(var)
+
+    maximal = [s for s in sigs
+               if not any(set(s) < set(t) for t in sigs)]
+    if len(maximal) > 1:
+        lines = [f"   {s} : {sigs[s]}" for s in sigs]
+        raise ValueError("Variables are on different grids and cannot be "
+                         "read together.\nPick var(s) from one group:\n" +
+                         '\n'.join(lines))
+
+
+# netcdf dimension names for PyITM's (lon, lat, alt) axes. mlon/mlat are
+# the magnetic grid (GITM 2DMEL)
+_XYZ_DIMS = (('lon', 'mlon'), ('lat', 'mlat'), ('z',))
+
+
+def _xyz_axis(dim):
+    for iAxis, names in enumerate(_XYZ_DIMS):
+        if dim in names:
+            return iAxis
+    return None
+
+
+def _grid_dims(ncfile):
+    """(nlons, nlats, nalts) from the file. 2D files have no 'z' -> nalts=1.
+    """
+    sizes = []
+    for names in _XYZ_DIMS:
+        found = [d for d in names if d in ncfile.dimensions]
+        sizes.append(len(ncfile.dimensions[found[0]]) if found else None)
+    if sizes[0] is None or sizes[1] is None:
+        raise KeyError('netcdf file has no lon/mlon or lat/mlat dimension: '
+                       + str(list(ncfile.dimensions)))
+    return sizes[0], sizes[1], sizes[2] or 1
+
+
+def _to_xyz(val, dims):
+    """Reorder val, whose axes are named by dims (no time), to
+    (lon, lat, alt). Missing axes get length 1, so a 2D var comes back
+    (lon, lat, 1) and a 1D lon coordinate (lon, 1, 1). Arrays with any
+    other dimension (e.g. Aether's block) are returned unchanged."""
+    axes = [_xyz_axis(d) for d in dims]
+    if None in axes or len(set(axes)) != len(axes):
+        return val
+    val = np.transpose(val, np.argsort(axes))
+    for iAxis in range(3):
+        if iAxis not in axes:
+            val = np.expand_dims(val, iAxis)
+    return val
+
+
+def _read_coord(ncfile, names, iLocal, shape):
+    """The first of names in the file, at time iLocal, broadcast to a
+    (lon, lat, alt) array of shape. Values in m are converted to km.
+    Returns None if none of names is in the file."""
+    for name in names:
+        if name not in ncfile.variables:
+            continue
+        v = ncfile.variables[name]
+        val = v[iLocal, ...] if 'time' in v.dimensions else v[:]
+        val = np.asarray(val, dtype = float)
+        if getattr(v, 'units', '') == 'm':
+            val = val / 1000.0
+        val = _to_xyz(val, [d for d in v.dimensions if d != 'time'])
+        return np.broadcast_to(val, shape).copy()
+    return None
+
+
 def read_netcdf_one_file(filename, file_vars = None, verbose = False):
     """Read all data from an Aether netcdf file.
 
     Parameters
     ----------
     filename : str
-        An Aether netCDF filename
+        A netCDF filename
     file_vars : list or NoneType
         List of desired variable neames to read, or None to read all
         (default=None)
@@ -108,9 +285,7 @@ def read_netcdf_one_file(filename, file_vars = None, verbose = False):
 
     with Dataset(filename, 'r') as ncfile:
         # Process header information: nlons, nlats, nalts, nblocks
-        data['nlons'] = len(ncfile.dimensions['lon'])
-        data['nlats'] = len(ncfile.dimensions['lat'])
-        data['nalts'] = len(ncfile.dimensions['z'])
+        data['nlons'], data['nlats'], data['nalts'] = _grid_dims(ncfile)
         try:
             data['nblocks'] = len(ncfile.dimensions['block'])
         except:
@@ -120,21 +295,26 @@ def read_netcdf_one_file(filename, file_vars = None, verbose = False):
         data['vars'] = [var for var in ncfile.variables.keys()
                         if file_vars is None or var in file_vars]
 
+        for dim in ['lon', 'lat', 'z']:
+            if dim not in data['vars']:
+                data['vars'].append(dim)
+
         # Fetch requested variable data
         for key in data['vars']:
-            var = ncfile.variables[key]  # key is var name
-            data[key] = DataArray(np.array(var), var.__dict__)
-            data['units'][key] = var.units if 'units' in var.__dict__ else ''
+            if verbose:
+                print('   -> Reading variable : ', key)
+            try:
+                var = ncfile.variables[key]  # key is var name
+                data[key] = DataArray(var[:], var.__dict__)
+                data['units'][key] = var.units if 'units' in var.__dict__ else ''
+            except KeyError:
+                if key =='z':
+                    data[key] = DataArray(np.array([100]), )
+                    data['units'][key] = 'km'
+                else:
+                    raise 
 
-        t0 = datetime(1965, 1, 1)
-        if hasattr(ncfile.variables['time'], 'units'):
-            if 'since' in ncfile.variables['time'].units:
-                t0 = ncfile.variables['time'].units.split('since')[-1].strip()
-                t0 = datetime.strptime(t0, '%Y-%m-%d')
-                if verbose:
-                    print('   -> Time conversion using t0 = ', t0)
-        data['times'] = \
-            tc.epoch_to_datetime(np.array(ncfile.variables['time'])[0], t0=t0)
+        data['times'] = read_nc_times(ncfile, verbose=verbose)
 
         try:
             data['isEnsemble'] = True if ncfile.isEnsemble == "True" else False
@@ -198,9 +378,7 @@ def read_netcdf_one_header(filename):
 
     with Dataset(filename, 'r') as ncfile:
         # Process header information: nlons, nlats, nalts, nblocks
-        data['nlons'] = len(ncfile.dimensions['lon'])
-        data['nlats'] = len(ncfile.dimensions['lat'])
-        data['nalts'] = len(ncfile.dimensions['z'])
+        data['nlons'], data['nlats'], data['nalts'] = _grid_dims(ncfile)
         try:
             data['nblocks'] = len(ncfile.dimensions['block'])
         except:
@@ -210,10 +388,17 @@ def read_netcdf_one_header(filename):
         data['vars'] = []
         data['longname'] = []
         data['units'] = []
+        data['gitm_name'] = []
         for key in ncfile.variables.keys():
             # Only store variables that have at least 2 dimensions (exclude time!)
             if (len(ncfile.variables[key].shape) > 1): 
                 data['vars'].append(key)
+                # GITM netcdf keeps the original GITM name in 'gitm_name'
+                # (netcdf names are sanitised, e.g. O3P for [O(3P)]); use the
+                # same space-stripped form as the binary headers.
+                data['gitm_name'].append(
+                    str(getattr(ncfile.variables[key], 'gitm_name',
+                                key)).replace(' ', ''))
                 if hasattr(ncfile.variables[key], 'units'):
                     data['units'].append(getattr(ncfile.variables[key], 'units'))
                 else:
@@ -223,14 +408,9 @@ def read_netcdf_one_header(filename):
                                                 'long_name'))
                 else:
                     data['longname'].append(key)
-        
-        t0 = datetime(1965, 1, 1)
-        if hasattr(ncfile.variables['time'], 'units'):
-            if 'since' in ncfile.variables['time'].units:
-                t0 = ncfile.variables['time'].units.split('since')[-1].strip()
-                t0 = datetime.strptime(t0, '%Y-%m-%d')
-        data['times'] = \
-            tc.epoch_to_datetime(np.array(ncfile.variables['time']), t0=t0)
+        data['nvars'] = len(data['vars'])
+
+        data['times'] = read_nc_times(ncfile)
 
         try:
             data['isEnsemble'] = True if ncfile.isEnsemble == "True" else False
@@ -240,7 +420,7 @@ def read_netcdf_one_header(filename):
             data['ensembleNumber'] = int(ncfile.ensembleNumber)
             data['ensembleMembers'] = int(ncfile.ensembleMembers)
 
-    data['shortname'] = variables.get_short_names(data['vars'])
+    data['shortname'] = variables.get_short_names(data['gitm_name'])
     
     return data
 
@@ -249,7 +429,8 @@ def read_netcdf_one_header(filename):
 # This reads in a series of vars / files and returns the 3D information
 #-----------------------------------------------------------------------------
 
-def read_netcdf_all_files(filelist, varlist=[-1], verbose=False):
+def read_netcdf_all_files(filelist, varlist=[-1], verbose=False,
+                          start=None, stop=None, time=None, step=None):
 
     filelist = util.any_to_filelist(filelist)
 
@@ -260,88 +441,142 @@ def read_netcdf_all_files(filelist, varlist=[-1], verbose=False):
         raise ValueError("Multiple output types cannot be read by this " +
                          "function.\n\tProvided: " + str(prefixes))
 
-    # first read in spatial information:
-    vars = ['lon', 'Longitude', 'lat', 'Latitude', 'z', 'Altitude']
-    spatialData = read_netcdf_one_file(filelist[0], vars, verbose=False)
+    inventory = read_netcdf_inventory(filelist, verbose=verbose)
+    header = read_netcdf_one_header(filelist[0])
 
-    nTimes = len(filelist)
     if varlist != [-1]:
        nVars = len(varlist)
     else: # varlist=[-1] means we read in all variables
-        header = read_netcdf_one_header(filelist[0], verbose=False)
         varlist = header['vars']
         nVars = len(varlist)
+    check_signature_groups(inventory, varlist)
 
-    allTimes = []
-    if (spatialData['nblocks'] == 0):
-        # This assumes we have 3D arrays for the coord info.
-        # GITM will put 1D arrays into lon/lat/z if it can, which we don't want.   
-        lons = spatialData['Longitude' if 'Longitude' in spatialData.keys() else 'lon']
-        lats = spatialData['Latitude' if 'Latitude' in spatialData.keys() else 'lat']
-        alts = spatialData['Altitude' if 'Altitude' in spatialData.keys() else 'z'] / 1000.0  # Convert from m to km
-        nDims = len(np.shape(lons))
-        if (nDims == 4):
-            nLons = len(lons[0, :, 0, 0])
-            nLats = len(lats[0, 0, :, 0])
-            nAlts = len(alts[0, 0, 0, :])
-        else:
-            if len(lons.shape) > 1:
-                nLons = len(lons[:, 0, 0])
-                nLats = len(lats[0, :, 0])
-                nAlts = len(alts[0, 0, :])
-            else:
-                nLons = len(lons)
-                nLats = len(lats)
-                nAlts = len(alts)
-
-        nBlocks = 0
-        
-        if (nVars == 1):
-            allData = np.zeros((nTimes, nLons, nLats, nAlts))
-        else:
-            allData = np.zeros((nTimes, nVars, nLons, nLats, nAlts))
-
+    # resolve start/stop/time against the global time index so only the
+    # selected times are read from disk
+    if start is None and stop is None and time is None and step is None:
+        iSelected = np.arange(inventory['ntimes'])
     else:
-            
-        # we will now have a block dimension, and the latitude and
-        # longitude could be dependent on block, lon, and lat:
-        lons = spatialData['lon']
-        nLons = len(lons[0, :, 0, 0])
-        lats = spatialData['lat']
-        nLats = len(lats[0, 0, :, 0])
-        alts = spatialData['z'] / 1000.0  # Convert from m to km
-        nAlts = len(alts[0, 0, 0, :])
-        nBlocks = len(lons[:, 0, 0, 0])
-        
-        if (nVars == 1):
-            allData = np.zeros((nTimes, nBlocks, nLons, nLats, nAlts))
-        else:
-            allData = np.zeros((nTimes, nVars, nBlocks, nLons, nLats, nAlts))
+        iSelected = mutils.resolve_time_indices(inventory['times'],
+                                                start, stop, time, step)
+    nTimes = len(iSelected)
+    allTimes = [inventory['times'][i] for i in iSelected]
 
-    for iTime, filename in enumerate(filelist):
-        data = read_netcdf_one_file(filename, varlist, verbose=verbose)
-        allTimes.append(data["times"])
+    if verbose:
+        est = estimate_read_size(inventory, varlist, nTimes)
+        print(' -> Reading %d vars x %d times, ~%.1f MB' %
+              (nVars, nTimes, est / 1e6))
+
+    nBlocks = header['nblocks']
+    nLons = header['nlons']
+    nLats = header['nlats']
+    nAlts = header['nalts']
+
+    # Make output holder! its shape is conditional. Order of axis:
+    # nTimes, nVars, nBlocks, nLons, nLats, nAlts
+    # If nBlocks==1, it's squeezed. Same for nVars (like gitmio)
+    out_shape = []
+    out_shape.append(nTimes)
+    if nVars > 1:
+        out_shape.append(nVars)
+    if nBlocks > 1:
+        out_shape.append(nBlocks)
+    out_shape.append(nLons)
+    out_shape.append(nLats)
+    out_shape.append(nAlts)
+
+    allData = np.zeros(out_shape)
+
+    nSpatialDims = len(out_shape) - 2 if nVars > 1 else len(out_shape) - 1
+    ncfile = None
+    iOpen = -1
+    for iOut, i in enumerate(iSelected):
+        iFile = inventory['ifile'][i]
+        if iFile != iOpen:
+            if ncfile is not None:
+                ncfile.close()
+            if verbose:
+                print('-> Reading netcdf : ', filelist[iFile],
+                      ' --> Vars : ', varlist)
+            ncfile = Dataset(filelist[iFile], 'r')
+            iOpen = iFile
+        iLocal = inventory['ilocal'][i]
         for iVar, var in enumerate(varlist):
-            if (nBlocks == 0):
-                if (nVars == 1):
-                    allData[iTime, :, :, :] = data[var][:, :, :]
-                else:
-                    allData[iTime, iVar, :, :, :] = data[var][:, :, :]
+            v = ncfile.variables[var]
+            # some files have no time axis on the variables
+            val = v[iLocal, ...] if 'time' in v.dimensions else v[:]
+            # GITM native files are (z, lat, lon), pGITM's are (lon, lat, z)
+            val = _to_xyz(val, [d for d in v.dimensions if d != 'time'])
+            # a subset signature (e.g. 2D var in a 3D file) fills all alts
+            if val.ndim < nSpatialDims:
+                val = val[..., np.newaxis]
+            if (nVars == 1):
+                allData[iOut, ...] = val
             else:
-                if (nVars == 1):
-                    allData[iTime, :, :, :, :] = data[var][:, :, :, :]
-                else:
-                    allData[iTime, iVar, :, :, :, :] = data[var][:, :, :, :]
-                
+                allData[iOut, iVar, ...] = val
+
+    if (nBlocks == 0):
+        # (lon, lat, alt) coordinates in degrees and km, like gitmio.
+        # pGITM's Lon/Lat/Alt are skipped: Alt is in m with no units.
+        shape = (nLons, nLats, nAlts)
+        lons = _read_coord(ncfile, ['Longitude', 'lon', 'mlon'], iLocal,
+                           shape)
+        lats = _read_coord(ncfile, ['Latitude', 'lat', 'mlat'], iLocal,
+                           shape)
+        alts = _read_coord(ncfile, ['Altitude', 'z'], iLocal, shape)
+        if alts is None:
+            alts = np.full(shape, 100.0)
+        ncfile.close()
+    else:
+        # Supported names for x-dimension are (Longitude / mlon / lon)
+        if 'Longitude' in ncfile.variables:
+            xvar = 'Longitude'
+        elif 'mlon' in ncfile.variables:
+            xvar = 'mlon'
+        else:
+            xvar='lon'
+        lons = np.asarray(ncfile.variables[xvar][:])
+
+        if 'Latitude' in ncfile.variables:
+            yvar = 'Latitude'
+        elif 'mlat' in ncfile.variables:
+            yvar = 'mlat'
+        else:
+            yvar='lat'
+        lats = np.asarray(ncfile.variables[yvar][:])
+
+        if 'Altitude' in ncfile.variables:
+            alts = np.asarray(ncfile.variables['Altitude'][:])
+        elif 'z' in ncfile.variables:
+            alts = np.asarray(ncfile.variables['z'][:])
+        else:
+            alts = np.array([100])
+        ncfile.close()
+
+        # Coordinates may already be multi-dimensional (blocked grids store per-point values).
+        # Only meshgrid when all three are 1D coordinate vectors.
+        if lons.ndim == 1 and lats.ndim == 1 and alts.ndim == 1:
+            lons, lats, alts = np.meshgrid(lons, lats, alts, indexing='ij')
     vars = []
     for var in varlist:
         vars.append(var)
+    # map netcdf names back to GITM names so short/long names resolve
+    gname = dict(zip(header['vars'], header['gitm_name']))
+    gvars = [gname.get(v, v) for v in vars]
+    # Label with the file's own units (values are never rescaled), falling
+    # back to variables.csv. The file's long_name is only used when
+    # variables.csv doesn't have it, for consistency!
+    funits = dict(zip(header['vars'], header['units']))
+    flong = dict(zip(header['vars'], header['longname']))
+    units = [funits.get(v, '') or variables.get_unit(g)
+             for v, g in zip(vars, gvars)]
+    flongs = [flong.get(v) if flong.get(v) != v else None for v in vars]
 
     data = {'times': allTimes,
             'data': allData,
             'vars': vars,
-            'shortname': variables.get_short_names(vars), \
-            'longname': variables.get_long_names(vars), \
+            'shortname': variables.get_short_names(gvars), \
+            'longname': variables.get_long_names(gvars, units, flongs), \
+            'units': units, \
             'lons': lons,
             'lats': lats,
             'alts': alts,
@@ -351,7 +586,6 @@ def read_netcdf_all_files(filelist, varlist=[-1], verbose=False):
             'nlons' : nLons,
             'nlats': nLats,
             'nalts': nAlts}
-    
     return data
 
 

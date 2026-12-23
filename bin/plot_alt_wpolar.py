@@ -1,15 +1,9 @@
 #!/usr/bin/env python3
-""" This is a simple lat/lon plotter
+""" This is a simple lat/lon plotter with polar dials
 """
 
-import matplotlib as mpl
-mpl.use('Agg')
-import matplotlib.pyplot as plt
 import numpy as np
 import argparse
-
-import sys
-sys.path.insert(0,'/home/ridley/Software/PyITM/')
 
 from pyitm.fileio import util
 from pyitm.modeldata import utils
@@ -70,13 +64,15 @@ def get_args():
     parser.add_argument('filelist', nargs='+', \
                         help = 'list files to use for generating plots')
 
-    parser.add_argument('-iStart',  default = 0, type = int, \
-                        help = 'start index for time in multi-time file')
-    parser.add_argument('-iEnd',  default = 0, type = int, \
-                        help = 'end index for time in multi-time file')
-    parser.add_argument('-iStep',  default = 1, type = int, \
-                        help = 'step size for time in multi-time file')
-    
+    parser.add_argument('-start',  default = None, \
+                        help = 'first time to plot (index or date string)')
+    parser.add_argument('-stop',  default = None, \
+                        help = 'last time to plot (index or date string)')
+    parser.add_argument('-time',  default = None, \
+                        help = 'only plot the time nearest this (index or date string)')
+    parser.add_argument('-step',  default = None, type = int, \
+                        help = 'only plot every step-th time between start and stop')
+
     args = parser.parse_args()
 
     return args
@@ -196,9 +192,9 @@ if __name__ == '__main__':
 
     allData = util.read_all_files(filelist, varToPlot, \
                                   verbose = isVerbose, \
-                                  iStart = args.iStart, \
-                                  iEnd = args.iEnd, \
-                                  iStep = args.iStep)
+                                  start = args.start, \
+                                  stop = args.stop, \
+                                  time = args.time, step = args.step)
 
     if (not allData):
         util.list_file_info(filelist)
@@ -210,9 +206,9 @@ if __name__ == '__main__':
         allBackground = util.read_all_files(backfiles, \
                                             varToPlot, \
                                             verbose = isVerbose,
-                                            iStart = args.iStart, \
-                                            iEnd = args.iEnd, \
-                                            iStep = args.iStep)
+                                            start = args.start, \
+                                            stop = args.stop, \
+                                            time = args.time, step = args.step)
         allData = utils.subtract_all_slices(allData, \
                                             allBackground, \
                                             percent = args.percent)

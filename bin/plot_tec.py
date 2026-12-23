@@ -8,9 +8,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import argparse
 
-import sys
-sys.path.insert(0,'/home/ridley/Software/PyITM/')
-
 from pyitm.fileio import util
 from pyitm.modeldata import utils
 from pyitm.plotting import plotutils
@@ -47,6 +44,15 @@ def get_args():
     parser.add_argument('filelist', nargs='+', \
                         help = 'list files to use for generating plots')
 
+    parser.add_argument('-start',  default = None, \
+                        help = 'first time to plot (index or date string)')
+    parser.add_argument('-stop',  default = None, \
+                        help = 'last time to plot (index or date string)')
+    parser.add_argument('-time',  default = None, \
+                        help = 'only plot the time nearest this (index or date string)')
+    parser.add_argument('-step',  default = None, type = int, \
+                        help = 'only plot every step-th time between start and stop')
+
     args = parser.parse_args()
 
     return args
@@ -60,7 +66,8 @@ if __name__ == '__main__':
     filelist = args.filelist
     varToPlot = ['e-']
 
-    allData3D = util.read_all_files(filelist, varToPlot)
+    allData3D = util.read_all_files(filelist, varToPlot, start = args.start,
+                                    stop = args.stop, time = args.time, step = args.step)
 
     lons2d = allData3D['lons'][:, :, 0]
     lats1d = allData3D['lats'][0, :, 0]

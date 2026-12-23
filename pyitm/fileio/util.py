@@ -5,10 +5,9 @@ import re, os
 from glob import glob
 
 from pyitm.fileio import gitmio, netcdfio, variables, satelliteio, madrigalio
-from pyitm.fileio import ipeio, wamio, waccmio
+from pyitm.fileio import ipeio, wamio, waccmio, tiegcmio
 from pyitm.modeldata import utils
 import numpy as np
-from glob import glob
 
 # ----------------------------------------------------------------------------
 # Helpful functions for the io modules
@@ -35,9 +34,10 @@ def determine_filetype(filename):
         "iIpe": 3,
         "iWam": 4,
         "iWaccm": 5,
+        "iTiegcm": 6,
         "myfile": -1
     }
-    m = re.match(r'(.*)bin', filename)
+    m = filename.endswith('.bin')
     if m:
         fType["myfile"] = fType["iGitmBin"]
     else:
@@ -49,11 +49,17 @@ def determine_filetype(filename):
             if (isWam):
                 fType["myfile"] = fType["iWam"]
             else:
-                isWaccm = waccmio.check_whether_waccm(filename)
-                if (isWaccm):
-                    fType["myfile"] = fType["iWaccm"]
+                # tiegcm must be checked before waccm - a tiegcm file
+                # also matches the waccm lat/lon/lev/time test
+                isTiegcm = tiegcmio.check_whether_tiegcm(filename)
+                if (isTiegcm):
+                    fType["myfile"] = fType["iTiegcm"]
                 else:
-                    fType["myfile"] = fType["iNetcdf"]
+                    isWaccm = waccmio.check_whether_waccm(filename)
+                    if (isWaccm):
+                        fType["myfile"] = fType["iWaccm"]
+                    else:
+                        fType["myfile"] = fType["iNetcdf"]
     return fType
 
 # ----------------------------------------------------------------------------
@@ -90,56 +96,75 @@ def find_files_in_different_directory(filelist, dir):
 # ----------------------------------------------------------------------------
 # ----------------------------------------------------------------------------
 
-def determine_if_tec(varsToRead):
-    isTec = False
-    if varsToRead == []:
-        return isTec
+def _is_derived_request(varsToRead, names):
+    """True if varsToRead asks for a derived quantity named in names.
+    A derived quantity has to be requested on its own."""
+    if isinstance(varsToRead, str):
+        varsToRead = [varsToRead]
+    isDerived = [isinstance(var, str) and var.lower() in names
+                 for var in varsToRead]
+    if any(isDerived) and len(varsToRead) > 1:
+        raise ValueError(f"'{names[0]}' has to be requested on its own, "
+                         f"got {list(varsToRead)}")
+    return any(isDerived)
 
-    if (isinstance(varsToRead, str)):
-        if (varsToRead.lower() == 'tec'):
-            isTec = True
-    else:
-        if (isinstance(varsToRead[0], str)):
-            if (varsToRead[0].lower() == 'tec'):
-                isTec = True
-    return isTec
+def determine_if_tec(varsToRead):
+    return _is_derived_request(varsToRead, ['tec'])
 
 # ----------------------------------------------------------------------------
 # ----------------------------------------------------------------------------
 
 def determine_if_on2(varsToRead):
-    isOn2 = False
-    if varsToRead == []:
-        return isOn2
-
-    if (isinstance(varsToRead, str)):
-        if (varsToRead.lower() == 'on2'):
-            isOn2 = True
-        if (varsToRead.lower() == 'o/n2'):
-            isOn2 = True
-    else:
-        if (isinstance(varsToRead[0], str)):
-            if (varsToRead[0].lower() == 'on2'):
-                isOn2 = True
-            if (varsToRead[0].lower() == 'o/n2'):
-                isOn2 = True
-    return isOn2
+    return _is_derived_request(varsToRead, ['on2', 'o/n2'])
 
 # ----------------------------------------------------------------------------
 # ----------------------------------------------------------------------------
 
 def read_all_files(filelist, varsToRead = None, verbose = False, \
-                   iStart = 0, iEnd = 0, iStep = 1):
-    
+                   start = None, stop = None, time = None, step = None):
+    """Read model output files of any supported type.
+
+    Parameters
+    ----------
+    filelist : str, path or list
+        Anything any_to_filelist accepts.
+    varsToRead : str, int or list, optional
+        Variable names (file, short or long names) or indices. None reads
+        everything. 'tec' and 'on2' are derived requests and have to be
+        asked for on their own; 'on2' returns the O and N2 densities.
+    start, stop : int, datetime or str, optional
+        First and last time to keep (inclusive), as an index (negative
+        counts from the end) or a time. Strings are parsed by
+        time_conversion.parse_time_arg.
+    time : int, datetime or str, optional
+        Keep only the time nearest to this. Overrides start/stop/step.
+    step : int, optional
+        Keep every step-th time between start and stop.
+
+    With no time arguments every time is read, except for WACCM files,
+    where only the first time is read.
+
+    Returns
+    -------
+    dict
+        times, data (nTimes, [nVars,] nLons, nLats, nAlts), vars,
+        shortname, longname, lons, lats, alts and sizes.
+    """
+
     filelist = any_to_filelist(filelist)
     filetype = determine_filetype(filelist[0])
     header = read_all_headers(filelist[0])
-    if (varsToRead == None):
+    isTec = False
+    isOn2 = False
+    if (varsToRead is None):
         varsToRead = header['vars']
-        isTec = False
-        isOn2 = False
     else:
-        isTec = determine_if_tec(varsToRead)
+        # tiegcm and GITM 2DANC files carry TEC directly, so it is read like
+        # any other var; otherwise it is integrated from e-
+        hasTec = any(str(name).lower() == 'tec' for name in
+                     list(header['vars']) + list(header.get('shortname', [])))
+        if (filetype["myfile"] != filetype["iTiegcm"]) and (not hasTec):
+            isTec = determine_if_tec(varsToRead)
         isOn2 = determine_if_on2(varsToRead)
 
     if (isTec):
@@ -147,58 +172,90 @@ def read_all_files(filelist, varsToRead = None, verbose = False, \
     if (isOn2):
         varsToRead = ['o', 'n2']
 
+
     if (filetype["myfile"] == filetype["iGitmBin"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
-        varsToRead = variables.get_short_names(varsToRead)
-        varsToRead = variables.convert_var_to_number(varsToRead, header)
+        # Short names can collide ('IonPressGrad(east)', '(north)' and
+        # '(up)' all shorten to 'IonPressGrad'), and the short-name lookup
+        # returns the first match for every one of them, so the other
+        # components would be read as copies of the first.
+        iVars = [header['vars'].index(var.replace(' ', ''))
+                 if var.replace(' ', '') in header['vars'] else -1
+                 for var in varsToRead]
+        notExact = [var for var, iVar in zip(varsToRead, iVars) if iVar < 0]
+        if (len(notExact) > 0):
+            iShort = iter(variables.convert_var_to_number(
+                variables.get_short_names(notExact), header))
+            iVars = [iVar if iVar >= 0 else next(iShort) for iVar in iVars]
+        varsToRead = iVars
         allData = gitmio.read_gitm_all_files(filelist, \
                                              varsToRead, \
                                              verbose=verbose)
     if (filetype["myfile"] == filetype["iNetcdf"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
         varsToRead = variables.match_var_name(varsToRead, header)
-        if ('NotFound' in varsToRead):
-            allData = None
-        else:
-            allData = netcdfio.read_netcdf_all_files(filelist, \
-                                                     varsToRead, \
-                                                     verbose=verbose)
-            
+        # netcdf files are subset at read time; everything else is
+        # read fully and trimmed below
+        allData = netcdfio.read_netcdf_all_files(filelist, \
+                                                 varsToRead, \
+                                                 verbose=verbose, \
+                                                 start=start, \
+                                                 stop=stop, \
+                                                 time=time, \
+                                                 step=step)
+
     if (filetype["myfile"] == filetype["iIpe"]):
         if (ipeio.is_grid_file(filelist[0])):
             allData = ipeio.read_ipe_grid_file(filelist[0])
         else:
             varsToRead = variables.convert_number_to_var(varsToRead, header)
             varsToRead = variables.match_var_name(varsToRead, header)
-            if ('NotFound' in varsToRead):
-                allData = None
-            else:
-                allData = ipeio.read_ipe_all_files(filelist, \
-                                                      varsToRead, \
-                                                      verbose=verbose)
+            allData = ipeio.read_ipe_all_files(filelist, \
+                                               varsToRead, \
+                                               verbose=verbose)
 
     if (filetype["myfile"] == filetype["iWam"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
         varsToRead = variables.match_var_name(varsToRead, header)
-        if ('NotFound' in varsToRead):
-            allData = None
-        else:
-            allData = wamio.read_wam_all_files(filelist, \
-                                               varsToRead, \
-                                               verbose=verbose)
+        allData = wamio.read_wam_all_files(filelist, \
+                                           varsToRead, \
+                                           verbose=verbose)
     if (filetype["myfile"] == filetype["iWaccm"]):
         varsToRead = variables.convert_number_to_var(varsToRead, header)
         varsToRead = variables.match_var_name(varsToRead, header)
-        if ('NotFound' in varsToRead):
-            allData = None
-        else:
-            allData = waccmio.read_waccm_all_files(filelist, \
-                                                   varsToRead, \
-                                                   verbose=verbose, \
-                                                   iStart = iStart, \
-                                                   iEnd = iEnd, \
-                                                   iStep = iStep)
-            
+        # select at read time; a selection is always a strided range.
+        # With no time args only the first time is read.
+        iStart, iEnd, iStep = 0, 0, 1
+        if not (start is None and stop is None and
+                time is None and step is None):
+            idx = utils.resolve_time_indices(header['times'],
+                                             start, stop, time, step)
+            iStart = int(idx[0])
+            iEnd = int(idx[-1])
+            iStep = int(idx[1] - idx[0]) if len(idx) > 1 else 1
+        allData = waccmio.read_waccm_all_files(filelist, \
+                                               varsToRead, \
+                                               verbose=verbose, \
+                                               iStart = iStart, \
+                                               iEnd = iEnd, \
+                                               iStep = iStep)
+
+    if (filetype["myfile"] == filetype["iTiegcm"]):
+        varsToRead = variables.convert_number_to_var(varsToRead, header)
+        varsToRead = variables.match_var_name(varsToRead, header)
+        allData = tiegcmio.read_tiegcm_all_files(filelist, \
+                                                 varsToRead, \
+                                                 verbose=verbose, \
+                                                 start=start, \
+                                                 stop=stop, \
+                                                 time=time, \
+                                                 step=step)
+
+    # netcdf, tiegcm and waccm files are subset at read time
+    if (filetype["myfile"] not in \
+        (filetype["iNetcdf"], filetype["iTiegcm"], filetype["iWaccm"])):
+        allData = utils.time_slice(allData, start, stop, time, step)
+
     if (isTec):
         test = np.shape(allData['alts'])
         if (len(test) > 3):
@@ -237,7 +294,12 @@ def read_all_headers(filelist, verbose = False):
     if (filetype["myfile"] == filetype["iWaccm"]):
         if (verbose):
             print(' -> Reading WACCM header --- Can only read one at a time!')
-        header = waccmio.read_waccm_one_header(filelist[0])        
+        header = waccmio.read_waccm_one_header(filelist[0])
+        isFound = True
+    if (filetype["myfile"] == filetype["iTiegcm"]):
+        if (verbose):
+            print(' -> Reading TIEGCM header --- Can only read one at a time!')
+        header = tiegcmio.read_tiegcm_one_header(filelist[0])
         isFound = True
     if (filetype["myfile"] == filetype["iIpe"]):
         if (verbose):
@@ -295,25 +357,24 @@ def any_to_filelist(input_data=None):
     - Will error if no files can be found
     - Can handle:
         - list to one or multiple files
-        - str with '*'
+        - str with glob wildcards ('*', '?', '[...]')
         - str to single file
-        - str without '*', like "path/to/3DALL"
-        - str to directory, we take all '*.bin' files there
+        - str without wildcards, like "path/to/3DALL"
+        - str to directory, we take all '*.bin' files there, or all
+          '*.nc' files if there are no .bin files
 
     """
-    
-    from glob import glob
-    import os
 
     if isinstance(input_data, (str, os.PathLike)):
+        input_data = os.fspath(input_data)
         # Single file that exists:
-        if os.path.isfile(input_data) and os.path.exists(input_data):
+        if os.path.isfile(input_data):
             return [input_data]
-        # directory that exists, return all .bin files inside
+        # directory that exists, glob everything inside
         elif os.path.isdir(input_data):
-            return sorted(glob(os.path.join(input_data, "*.bin")))
+            pattern = os.path.join(input_data, '*')
         # User gave us a string to glob:
-        elif '*' in input_data:
+        elif any(c in input_data for c in '*?['):
             outfiles = sorted(glob(input_data))
             # make sure the files actually exist
             if len(outfiles) > 0:
@@ -323,19 +384,19 @@ def any_to_filelist(input_data=None):
                          f"Received:\n\t{input_data}")
         # maybe the user wants us to glob for them?
         else:
-            # directory is already handled, it must be a path or something
-            for fileext in ['*.bin', '*.nc']:
-                outfiles = sorted(glob(input_data + fileext))
-                if len(outfiles) > 0:
-                    return outfiles
-            notfound(f"No {fileext} files found within:\n\t{input_data}")
+            pattern = input_data + '*'
+        for fileext in ['.bin', '.nc']:
+            outfiles = sorted(glob(pattern + fileext))
+            if len(outfiles) > 0:
+                return outfiles
+        notfound(f"No .bin or .nc files found matching:\n\t{pattern}")
 
     # we were probably given a list of files already
     else:
         # If it is only one string, send that back in here as string, not list.
         if len(input_data) == 1:
             # This will loop infinitely if we don't first check if that one file exists
-            if os.path.exists(input_data[0]):
+            if os.path.isfile(input_data[0]):
                 return input_data
             else:
                 return any_to_filelist(input_data[0])
@@ -415,6 +476,9 @@ def read_satfiles(filelist=None, satname=None,
         if 'grace' in satnames[-1].lower():
             # ga_dns_...
             satnames[-1] = 'GRACE'+f.split('/')[-1][1]
+        if 'swarm' in satnames[-1].lower():
+            # sa_dns_...
+            satnames[-1] = 'SWARM'+f.split('/')[-1][1]
 
     combined_data = {}
     unique_names = []
@@ -455,7 +519,8 @@ def lookup_satfiles(lookup_file, date_start, date_end=None, satname=None, verbos
     lookup_file : str
         Path to CSV file containing satellite file information. The CSV should have columns
         for satellite name, directory, and filename patterns. Date should be provided to 
-        avoid reading in all files.
+        avoid reading in all files. Lines starting with '#', and a header row whose
+        first column is 'satname', are skipped.
     date_start : datetime, list-like, or date-like
         Start date to search for files. Or a list of dates!
     date_end : datetime, or date-like, optional
@@ -490,32 +555,29 @@ def lookup_satfiles(lookup_file, date_start, date_end=None, satname=None, verbos
     else:
         # list-like input?
         try:
-            date_start = list(date_start)
-        except:
+            dates = list(date_start)
+        except TypeError:
             raise TypeError("date_start must be datetime, or date-like, or list-like")
 
     if (verbose):
-        print('  --> dates to search for : ', [str(d.date()) for d in dates])
+        print('  --> dates to search for : ',
+              [d.strftime('%Y-%m-%d') for d in dates])
         
     # Open the lookup table:
     with open(lookup_file, 'r') as f:
         lines = f.readlines()
-    iline = 0
-    if '/' in lines[0] or '.' in lines[0]:
-        # it's a header.
-        iline = 1
-    
+
     lookup = {}
     lookup['satnames'] = []
     lookup['sat_paths'] = []
     lookup['sat_filenames'] = []
 
-    for iline in range(iline, len(lines)):
-        line = lines[iline].strip()
+    for line in lines:
+        line = line.strip()
         if line.startswith('#') or line == '':
             continue
         parts = line.split(',')
-        if len(parts) < 2:
+        if len(parts) < 2 or parts[0].strip().lower() == 'satname':
             continue
         lookup['satnames'].append(parts[0].strip())
         lookup['sat_paths'].append(parts[1].strip())
@@ -548,7 +610,7 @@ def lookup_satfiles(lookup_file, date_start, date_end=None, satname=None, verbos
             else:
                 raise KeyError(
                     f"From lookup_satfiles '{isatname}' not found!"
-                    f"  Expected one of: {satnames}")
+                    f"  Expected one of: {lookup['satnames']}")
     else:
         satnames = lookup['satnames']
         sat_paths = lookup['sat_paths']
